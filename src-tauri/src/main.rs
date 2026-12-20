@@ -3,6 +3,8 @@
 
 mod backup;
 mod backup_path;
+#[cfg(test)]
+mod build_paths;
 mod clipboard;
 mod clipboard_session;
 mod cmd;

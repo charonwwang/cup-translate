@@ -18,13 +18,18 @@ npm install -g pnpm@9
 INPUT_TARGET="${INPUT_TARGET:-${1:?Rust target is required}}"
 INPUT_TOOLCHAIN="${INPUT_TOOLCHAIN:-${2:?Rust toolchain is required}}"
 export INPUT_TARGET INPUT_TOOLCHAIN
-rustup target add "$INPUT_TARGET"
-rustup toolchain install --force-non-host "$INPUT_TOOLCHAIN"
+# screenshots 0.7.2 relies on the old D-Bus method_call unit fallback.
+# Always run rustc on the host, including i686 and ARMv7 cross builds.
+case "$INPUT_TOOLCHAIN" in
+    stable|stable-*) export RUSTUP_TOOLCHAIN=1.95.0 ;;
+    *) export RUSTUP_TOOLCHAIN="$INPUT_TOOLCHAIN" ;;
+esac
+rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$INPUT_TARGET"
 
 # Fail if indexes cannot refresh; do not install from stale cached lists.
 rm -rf /var/lib/apt/lists/*
 apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
-apt-get install -y --no-install-recommends cmake pkg-config file clang libclang-dev
+apt-get install -y --no-install-recommends cmake pkg-config file clang libclang-dev libssl-dev patchelf
 
 if [ "$INPUT_TARGET" = "x86_64-unknown-linux-gnu" ]; then
     apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
@@ -32,9 +37,9 @@ if [ "$INPUT_TARGET" = "x86_64-unknown-linux-gnu" ]; then
 elif [ "$INPUT_TARGET" = "i686-unknown-linux-gnu" ]; then
     dpkg --add-architecture i386
     apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
-    apt-get install -y libstdc++6:i386 libgdk-pixbuf2.0-dev:i386 libatomic1:i386 gcc-multilib g++-multilib libwebkit2gtk-4.0-dev:i386 libssl-dev:i386 libgtk-3-dev:i386 librsvg2-dev:i386 patchelf:i386 libxdo-dev:i386 libxcb1:i386 libxrandr2:i386 libdbus-1-3:i386 libayatana-appindicator3-dev:i386
-    export PKG_CONFIG_PATH=/usr/lib/i386-linux-gnu/pkgconfig/:${PKG_CONFIG_PATH:-}
-    export PKG_CONFIG_SYSROOT_DIR=/
+    apt-get install -y libstdc++6:i386 libgdk-pixbuf2.0-dev:i386 libatomic1:i386 gcc-multilib g++-multilib libwebkit2gtk-4.0-dev:i386 libssl-dev:i386 libgtk-3-dev:i386 librsvg2-dev:i386 libxdo-dev:i386 libxcb1:i386 libxrandr2:i386 libdbus-1-3:i386 libayatana-appindicator3-dev:i386
+    export PKG_CONFIG_LIBDIR_i686_unknown_linux_gnu=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig
+    export PKG_CONFIG_SYSROOT_DIR_i686_unknown_linux_gnu=/
 elif [ "$INPUT_TARGET" = "aarch64-unknown-linux-gnu" ]; then
     dpkg --add-architecture arm64
     apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
@@ -49,12 +54,13 @@ elif [ "$INPUT_TARGET" = "armv7-unknown-linux-gnueabihf" ]; then
     dpkg --add-architecture armhf
     apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
     apt-get install -y libncurses6:armhf libtinfo6:armhf linux-libc-dev:armhf libncursesw6:armhf libcups2:armhf
-    apt-get install -y --no-install-recommends g++-arm-linux-gnueabihf libc6-dev-armhf-cross libssl-dev:armhf libwebkit2gtk-4.0-dev:armhf libgtk-3-dev:armhf patchelf:armhf librsvg2-dev:armhf libxdo-dev:armhf libxcb1:armhf libxrandr2:armhf libdbus-1-3:armhf libayatana-appindicator3-dev:armhf
+    apt-get install -y --no-install-recommends g++-arm-linux-gnueabihf libc6-dev-armhf-cross libssl-dev:armhf libwebkit2gtk-4.0-dev:armhf libgtk-3-dev:armhf librsvg2-dev:armhf libxdo-dev:armhf libxcb1:armhf libxrandr2:armhf libdbus-1-3:armhf libayatana-appindicator3-dev:armhf
     export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
     export CC_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-gcc
     export CXX_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-g++
-    export PKG_CONFIG_PATH=/usr/lib/arm-linux-gnueabihf/pkgconfig
-    export PKG_CONFIG_ALLOW_CROSS=1
+    # Host build scripts (reqwest/OpenSSL) must never link ARM libraries.
+    export PKG_CONFIG_LIBDIR_armv7_unknown_linux_gnueabihf=/usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig
+    export PKG_CONFIG_SYSROOT_DIR_armv7_unknown_linux_gnueabihf=/
 else
     echo "Unknown target: $INPUT_TARGET" && exit 1
 fi

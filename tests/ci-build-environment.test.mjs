@@ -22,6 +22,41 @@ test('Linux build refreshes package indexes strictly and installs native CMake d
     }
 });
 
+test('Linux cross builds keep target libraries out of native build scripts', async () => {
+    const source = await readFile('.github/actions/build-for-linux/entrypoint.sh', 'utf8');
+    const selection = source.slice(
+        source.indexOf('if [ "$INPUT_TARGET"'),
+        source.indexOf('bash .github/actions/build.sh')
+    );
+    assert.ok(selection.startsWith('if [ "$INPUT_TARGET"'));
+    for (const [target, arch] of [
+        ['armv7-unknown-linux-gnueabihf', 'arm-linux-gnueabihf'],
+        ['i686-unknown-linux-gnu', 'i386-linux-gnu'],
+    ]) {
+        const result = spawnSync(
+            hostBash,
+            [
+                '-c',
+                `
+            set -eu
+            dpkg() { :; }
+            apt-get() { :; }
+            export PKG_CONFIG_PATH=/host
+            ${selection}
+            echo "$PKG_CONFIG_PATH"
+            printenv PKG_CONFIG_LIBDIR_${target.replaceAll('-', '_')} || true
+        `,
+            ],
+            { encoding: 'utf8', env: { ...process.env, INPUT_TARGET: target } }
+        );
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+            '/host',
+            '/usr/lib/' + arch + '/pkgconfig:/usr/share/pkgconfig',
+        ]);
+    }
+});
+
 test('desktop verification builds installers without granting publication permissions or signing secrets', async () => {
     const workflow = await readFile('.github/workflows/build-desktop.yml', 'utf8');
     assert.match(workflow, /contents: read/);
@@ -34,6 +69,8 @@ test('desktop verification builds installers without granting publication permis
         'i686-unknown-linux-gnu',
         'aarch64-unknown-linux-gnu',
         'armv7-unknown-linux-gnueabihf',
+        'aarch64-apple-darwin',
+        'x86_64-apple-darwin',
     ])
         assert.ok(workflow.includes(target));
 });

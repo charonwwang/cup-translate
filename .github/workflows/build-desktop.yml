@@ -11,6 +11,7 @@ on:
             - 'public/**'
             - 'package.json'
             - 'vite.config.js'
+            - 'packaging/msvc-compat.h'
             - 'docs/research/bench/desktop-assets.mjs'
             - 'scripts/report-desktop-size.mjs'
             - 'pnpm-lock.yaml'
@@ -27,6 +28,9 @@ concurrency:
     cancel-in-progress: true
 jobs:
     windows:
+        env:
+            # Apply /MT after any /MD added by legacy eSpeak CMake defaults.
+            _CL_: '/MT /FI"${{ github.workspace }}\packaging\msvc-compat.h"'
         runs-on: windows-latest
         timeout-minutes: 90
         strategy:

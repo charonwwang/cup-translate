@@ -1,3 +1,6 @@
+#[path = "src/build_paths.rs"]
+mod build_paths;
+
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(updater)");
     let target = std::env::var("TARGET").unwrap();
@@ -40,51 +43,12 @@ fn embed_piper_data() {
         }
     }
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    let mut roots = vec![out.ancestors().nth(2).unwrap().to_path_buf()];
-    if let Some(target) = out.ancestors().nth(5) {
-        roots.push(target.join(std::env::var("PROFILE").unwrap()).join("build"));
-    }
-    let mut candidates = Vec::new();
-    for root in roots {
-        if let Ok(entries) = fs::read_dir(root) {
-            for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("espeak-rs-sys-")
-                {
-                    let data = entry.path().join("out/share/espeak-ng-data");
-                    if data.join("phontab").is_file() {
-                        candidates.push(data);
-                    }
-                }
-            }
-        }
-    }
-    candidates.sort_by_key(|p| fs::metadata(p.join("phontab")).unwrap().modified().unwrap());
-    let data = candidates
-        .last()
-        .expect("Compiled eSpeak dictionaries missing; build espeak-rs-sys first");
-    // The crate omits the large Mandarin extension; compile the pinned source
-    // with the host build dependency, rather than shipping a partial dictionary.
-    let host = std::env::var("HOST").unwrap();
-    let target = std::env::var("TARGET").unwrap();
-    let host_data = if host == target {
-        data.clone()
-    } else {
-        let host_build = out
-            .ancestors()
-            .nth(5)
-            .unwrap()
-            .join(std::env::var("PROFILE").unwrap())
-            .join("build");
-        fs::read_dir(host_build)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path().join("out/share/espeak-ng-data"))
-            .find(|p| p.join("phontab").is_file())
-            .expect("Host eSpeak data missing")
-    };
+    let (data, host_data) = build_paths::espeak_paths(
+        &out,
+        &std::env::var("HOST").unwrap(),
+        &std::env::var("TARGET").unwrap(),
+    )
+    .expect("Compiled eSpeak dictionaries or host compiler data missing");
     let host_out = host_data.parent().unwrap().parent().unwrap();
     let compiled = out.join("piper-complete/espeak-ng-data");
     fn copy_tree(from: &Path, to: &Path) {
@@ -99,7 +63,7 @@ fn embed_piper_data() {
             }
         }
     }
-    copy_tree(data, &compiled);
+    copy_tree(&data, &compiled);
     let dict = out.join("piper-dictsource");
     fs::create_dir_all(&dict).unwrap();
     for name in ["cmn_list", "cmn_rules", "cmn_emoji"] {
