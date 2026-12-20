@@ -16,7 +16,7 @@ async function fixture(t, handler) {
         for await (const chunk of req) raw += chunk;
         const call = { path: req.url, method: req.method, body: raw ? JSON.parse(raw) : null, headers: req.headers };
         calls.push(call);
-        const reply = handler(call, calls.length);
+        const reply = await handler(call, calls.length);
         if (reply.delay) await new Promise((resolve) => setTimeout(resolve, reply.delay));
         if (res.destroyed) return;
         res.writeHead(reply.status ?? 200, { 'Content-Type': 'application/json' });
@@ -268,16 +268,59 @@ test('Eudic rejects bad responses, missing credentials, authorization, throttlin
     );
 });
 
-test('Eudic timeout during export is unknown and is never retried', async (t) => {
-    const f = await fixture(t, ({ method }) =>
-        method === 'GET'
-            ? { data: { data: [{ id: '0', name: 'pot' }], message: '' } }
-            : { status: 201, data: { message: 'imported' }, delay: 100 }
-    );
-    await assert.rejects(
-        createEudicClient(f.transport, { token: 'fake' }, { timeoutMs: 20 }).collect('word'),
-        errorCode('EUDIC_WRITE_UNKNOWN')
-    );
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
-});
+// Keep the real loopback HTTP boundary. Advance the 20 ms client deadline only
+// once the server has observed the request whose timeout we intend to test.
+for (const method of ['GET', 'POST']) {
+    const title =
+        method === 'POST'
+            ? 'Eudic timeout during export is unknown and is never retried'
+            : 'Eudic timeout while reading categories never starts an export';
+    test(title, { timeout: 5000 }, async (t) => {
+        const received = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const f = await fixture(t, async (call) => {
+            if (call.method === method) {
+                received.resolve();
+                await release.promise;
+            }
+            if (call.method === 'GET') {
+                return { data: { data: [{ id: '0', name: 'pot' }], message: '' } };
+            }
+            return { status: 201, data: { message: 'imported' } };
+        });
+        // Only control client deadlines. The HTTP stack must keep its own clocks.
+        const schedule = globalThis.setTimeout;
+        const cancel = globalThis.clearTimeout;
+        const deadlines = new Map();
+        t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+            if (ms !== 20) return schedule(callback, ms, ...args);
+            const id = Symbol('deadline');
+            deadlines.set(id, callback);
+            return id;
+        });
+        t.mock.method(globalThis, 'clearTimeout', (id) => {
+            if (!deadlines.delete(id)) cancel(id);
+        });
+        let lateResponse;
+        const transport = (url, options) => {
+            const response = f.transport(url, options);
+            if (options.method === method) lateResponse = response;
+            return response;
+        };
+        const pending = createEudicClient(transport, { token: 'fake' }, { timeoutMs: 20 }).collect('word');
+        await Promise.race([received.promise, pending.then(() => assert.fail('completed before deadline'))]);
+        const rejected = assert.rejects(pending, errorCode(method === 'GET' ? 'EUDIC_TIMEOUT' : 'EUDIC_WRITE_UNKNOWN'));
+        assert.equal(deadlines.size, 1);
+        deadlines.values().next().value();
+        await rejected;
+        assert.equal(deadlines.size, 0);
+        release.resolve();
+        await lateResponse;
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        assert.equal(deadlines.size, 0);
+        assert.deepEqual(
+            f.calls.map((call) => call.method),
+            method === 'GET' ? ['GET'] : ['GET', 'POST']
+        );
+    });
+}
