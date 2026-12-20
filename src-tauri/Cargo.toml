@@ -1,6 +1,6 @@
 [package]
 name = "cup-translate"
-version = "3.0.14"
+version = "3.0.15"
 description = "cup-translate - lightweight selection translation (community fork of pot-desktop)"
 authors = ["charonwwang", "pot-app (upstream)"]
 license = "GPL-3.0-only"
@@ -13,7 +13,7 @@ edition = "2021"
 bzip2 = "0.4"
 tar = "0.4"
 reqwest = { version = "0.12", features = ["blocking"] }
-zip = "2.2.0"
+zip = "9.3.0"
 sha2 = "0.10"
 serde_json = "1.0"
 espeak-rs-sys = { version = "=0.2.0", features = ["compile-espeak-intonations"] }
@@ -49,7 +49,7 @@ flate2 = "1"
 reqwest_dav = "=0.1.5"
 # 本地离线翻译（可选功能）：内嵌 CTranslate2 源码静态编译，需要 cmake + C++ 工具链
 # sentencepiece 分词（直接吃 OPUS-MT 的 source.spm/target.spm）+ ruy CPU 加速
-zip = "2.2.0"
+zip = "9.3.0"
 bzip2 = "0.4"
 tar = "0.4"
 walkdir = "2.5"
@@ -79,6 +79,7 @@ window-shadows = "0.2"
 wl-clipboard-rs = "0.8.2"
 x11-clipboard = "0.9.3"
 #openssl
+wry = { version = "=0.24.12", optional = true, default-features = false }
 
 [features]
 # `default` 里带上 updater：§2.1 规定的构建命令是
@@ -106,3 +107,7 @@ updater = []
 # this feature is used for production builds or when `devPath` points to the filesystem
 # DO NOT REMOVE!!
 custom-protocol = ["tauri/custom-protocol"]
+linux-webkitgtk-4-1 = ["wry/webkitgtk-4-1"]
+
+[patch.crates-io]
+wry = { path = "vendor/wry" }

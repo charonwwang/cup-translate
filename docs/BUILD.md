@@ -3,7 +3,7 @@
 > 本文档记录 **从零构建 cup-translate 的完整步骤**，以及上游（Tauri v1 + pot-desktop）
 > 在新系统上构建时会踩到的**真实坑**与解决方案。
 >
-> 实测环境：Ubuntu 24.04 (GNOME)，Node 22+ / pnpm 9+ / Rust stable；2026 年已验证 Linux x86_64 的 `.deb`、`.rpm`、AppImage 构建，AppImage 已隔离启动。Windows/macOS 尚待各自 CI 运行验证。
+> 实测环境：Ubuntu 24.04 (GNOME)，Node 22+ / pnpm 12.10.1 / Rust stable；2026 年已验证 Linux x86_64 的 `.deb`、`.rpm`、AppImage 构建，AppImage 已隔离启动。Windows/macOS 构建与打包已由 v3.0.13、v3.0.14 的 CI 发布矩阵验证。
 >
 > **平台范围**：本文 §2/§3 的 pkg-config 开发包与 `.so` 软链是 **Linux 专有**的
 > WebKitGTK 兼容层，macOS/Windows 上没有对应物。macOS 构建见 §6.6。
@@ -42,7 +42,7 @@
 
 ```bash
 node -v      # 推荐 Node 22（仓库 .node-version）；本机 Node 24 亦已验证
-pnpm -v      # 需要 >= 8（pnpm 12 已验证）
+pnpm -v      # 12.10.1（package.json 的 packageManager 已固定）
 rustup show  # 需要 stable，实测 1.95
 ```
 
@@ -204,7 +204,7 @@ allowBuilds:
 
 ```bash
 cd src-tauri
-cargo build --release --features custom-protocol    # 首次约 900 个 crate，耗时较长
+cargo build --release --features custom-protocol,linux-webkitgtk-4-1    # 使用本页 4.1 兼容层
 ```
 
 产物：`src-tauri/target/release/cup-translate`
@@ -269,6 +269,16 @@ ldd  target/release/cup-translate | grep -i "not found"   # 应无输出
 ---
 
 ## 6. 打包与安装（.deb / AppImage）
+
+GitHub Actions 自 3.0.15 起使用 WebKitGTK 4.1。Tauri 1 的 4.0 探测名仅在构建容器内映射到 4.1；Wry 的 Linux 请求头适配同时切换到 libsoup 3；CI 用 ELF 检查拒绝 4.0 和 libsoup 2.4 的直接依赖。CI 仍以实际二进制修正 DEB 元数据，并在 RPM 中替换 Tauri 1 硬编码的旧 SONAME。不能用跳过依赖检查的方式安装旧 RPM。
+
+复验候选 RPM（Docker 的 Linux 架构须与安装包一致）：
+
+```bash
+bash packaging/verify-fedora-rpm.sh /path/to/cup-translate.rpm
+```
+
+脚本在 Fedora 44 中用 DNF 安装，核对动态库，并在隔离的 Xvfb 会话中启动应用、打开设置窗口。它不替代真实桌面、Wayland 或应用内升级验收。
 
 ### 6.1 打包（**请用封装脚本**）
 
@@ -356,8 +366,8 @@ sudo apt install libfuse2
 | 项目 | 状态 |
 |---|---|
 | RPM 系（Fedora/RHEL）安装与依赖 | ❌ 已打包，但尚未在 Fedora/RHEL 上安装验证 |
-| CI 流水线 | ❌ 已收敛为仅 `v*` tag 触发，但从未打 tag，**从未真正运行过** |
-| Windows 构建与打包 | ❌ 仅在 Ubuntu 24.04 上验证过 |
+| CI 流水线 | ✅ v3.0.13、v3.0.14 的 Release desktop 与 Verify 流水线均已实际运行 |
+| Windows 构建与打包 | ✅ CI 已构建 x64/x86/ARM64 安装包；实机安装与运行期仍待人工验收 |
 | macOS 构建与打包 | ✅ **2026-10 在 Apple Silicon Mac mini (M6, macOS 27) 实测**：见 §6.6 |
 | 自动化测试 | ✅ 已加入前端资源、截图几何与 Rust 边界测试；跨系统 GUI 验收仍需补齐 |
 

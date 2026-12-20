@@ -16,8 +16,14 @@ on:
             - 'scripts/report-desktop-size.mjs'
             - 'pnpm-lock.yaml'
             - '.github/actions/**'
+            - 'packaging/**'
             - '.github/workflows/build-desktop.yml'
     workflow_dispatch:
+        inputs:
+            fedora_only:
+                description: 'Build only Linux x64/ARM64 and verify the RPMs on Fedora 44'
+                type: boolean
+                default: false
 env:
     ESPEAK_STATIC_CRT: '1'
     CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
@@ -27,10 +33,53 @@ concurrency:
     group: desktop-build-${{ github.ref }}
     cancel-in-progress: true
 jobs:
+    macos:
+        if: ${{ !inputs.fedora_only }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - target: aarch64-apple-darwin
+                      os: macos-15
+                    - target: x86_64-apple-darwin
+                      os: macos-15-intel
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+            - uses: pnpm/action-setup@v4
+              with:
+                  version: 12.10.1
+            - uses: dtolnay/rust-toolchain@1.99.1
+              with:
+                  targets: ${{ matrix.target }}
+            - run: pnpm install --frozen-lockfile
+            - run: pnpm test
+            - run: TAURI_PLATFORM=macos pnpm check:assets
+            - name: Build app without publishing
+              env:
+                  BUILD_TARGET: ${{ matrix.target }}
+              run: |
+                  pnpm tauri build --target "$BUILD_TARGET" --bundles app
+                  ditto -c -k --keepParent "src-tauri/target/$BUILD_TARGET/release/bundle/macos/cup-translate.app" "verify-$BUILD_TARGET.zip"
+            - run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target "${{ matrix.target }}"
+            - run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
+            - uses: actions/upload-artifact@v4
+              if: "!startsWith(github.ref_name, 'codex/')"
+              with:
+                  name: verify-macos-${{ matrix.target }}
+                  path: verify-${{ matrix.target }}.zip
+                  if-no-files-found: error
     windows:
         env:
             # Apply /MT after any /MD added by legacy eSpeak CMake defaults.
             _CL_: '/MT /FI"${{ github.workspace }}\packaging\msvc-compat.h"'
+        if: ${{ !inputs.fedora_only }}
         runs-on: windows-latest
         timeout-minutes: 90
         strategy:
@@ -46,8 +95,8 @@ jobs:
                   node-version: 22
             - uses: pnpm/action-setup@v4
               with:
-                  version: 9
-            - uses: dtolnay/rust-toolchain@stable
+                  version: 12.10.1
+            - uses: dtolnay/rust-toolchain@1.99.1
               with:
                   targets: ${{ matrix.target }}
             - run: pnpm install --frozen-lockfile
@@ -73,54 +122,13 @@ jobs:
                   name: verify-windows-${{ matrix.target }}
                   path: src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
                   if-no-files-found: error
-    macos:
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - os: macos-15
-                      target: aarch64-apple-darwin
-                    - os: macos-15-intel
-                      target: x86_64-apple-darwin
-        runs-on: ${{ matrix.os }}
-        timeout-minutes: 90
-        env:
-            MACOSX_DEPLOYMENT_TARGET: '10.15'
-        steps:
-            - uses: actions/checkout@v4
-              with:
-                  persist-credentials: false
-            - uses: actions/setup-node@v4
-              with:
-                  node-version: 22
-            - uses: pnpm/action-setup@v4
-              with:
-                  version: 9
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  targets: ${{ matrix.target }}
-            - run: command -v cmake || brew install cmake
-            - run: pnpm install --frozen-lockfile
-            - run: pnpm test
-            - run: TAURI_PLATFORM=macos pnpm check:assets
-            - run: pnpm tauri build --bundles app --target "${{ matrix.target }}"
-            - run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target "${{ matrix.target }}"
-            - run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
     linux:
         runs-on: ${{ matrix.os }}
         timeout-minutes: 90
         strategy:
             fail-fast: false
             matrix:
-                include:
-                    - target: x86_64-unknown-linux-gnu
-                      os: ubuntu-latest
-                    - target: i686-unknown-linux-gnu
-                      os: ubuntu-latest
-                    - target: aarch64-unknown-linux-gnu
-                      os: ubuntu-24.04-arm
-                    - target: armv7-unknown-linux-gnueabihf
-                      os: ubuntu-latest
+                include: ${{ fromJSON(inputs.fedora_only && '[{"target":"x86_64-unknown-linux-gnu","os":"ubuntu-latest"},{"target":"aarch64-unknown-linux-gnu","os":"ubuntu-24.04-arm"}]' || '[{"target":"x86_64-unknown-linux-gnu","os":"ubuntu-latest"},{"target":"i686-unknown-linux-gnu","os":"ubuntu-latest"},{"target":"armv7-unknown-linux-gnueabihf","os":"ubuntu-latest"},{"target":"aarch64-unknown-linux-gnu","os":"ubuntu-24.04-arm"}]') }}
         steps:
             - uses: actions/checkout@v4
               with:
@@ -135,6 +143,9 @@ jobs:
             - name: Report build sizes
               run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
               continue-on-error: true
+            - name: Install and launch RPM on Fedora 44
+              if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-unknown-linux-gnu'
+              run: bash packaging/verify-fedora-rpm.sh src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
             - uses: actions/upload-artifact@v4
               if: "!startsWith(github.ref_name, 'codex/')"
               with:
@@ -142,4 +153,5 @@ jobs:
                   path: |
                       src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
                       src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
+                      src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
                   if-no-files-found: error

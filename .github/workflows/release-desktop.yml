@@ -67,7 +67,7 @@ jobs:
                   node-version: 22
             - name: Verify C++ engines can link with the static MSVC runtime
               run: node packaging/check-msvc-crt.mjs --verify-regression
-            - uses: dtolnay/rust-toolchain@stable
+            - uses: dtolnay/rust-toolchain@1.99.1
             - name: Verify portable backup entry names on Windows
               shell: pwsh
               run: |
@@ -107,8 +107,8 @@ jobs:
                   node-version: 22
             - uses: pnpm/action-setup@v4
               with:
-                  version: 9
-            - uses: dtolnay/rust-toolchain@stable
+                  version: 12.10.1
+            - uses: dtolnay/rust-toolchain@1.99.1
               with:
                   targets: ${{ matrix.target }}
             - name: Install build dependencies
@@ -165,6 +165,9 @@ jobs:
                   node packaging/package-macos.mjs "src-tauri/target/$RELEASE_TARGET/release/bundle/macos/cup-translate.app" --updater
             - name: Run native Rust regression tests
               run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target "$RELEASE_TARGET"
+            - name: Report macOS artifact sizes
+              run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
+              continue-on-error: true
             - name: Normalize macOS asset names
               run: |
                   version="${RELEASE_TAG#v}"
@@ -179,6 +182,9 @@ jobs:
                   path: release-assets/*
                   if-no-files-found: error
     windows:
+        env:
+            # Apply /MT after any /MD added by legacy eSpeak CMake defaults.
+            _CL_: '/MT /FI"${{ github.workspace }}\packaging\msvc-compat.h"'
         needs: [preflight, windows-runtime]
         environment: macos-release
         strategy:
@@ -206,8 +212,8 @@ jobs:
                   node-version: 22
             - uses: pnpm/action-setup@v4
               with:
-                  version: 9
-            - uses: dtolnay/rust-toolchain@stable
+                  version: 12.10.1
+            - uses: dtolnay/rust-toolchain@1.99.1
               with:
                   targets: ${{ matrix.target }}
             - run: pnpm install --frozen-lockfile
@@ -224,6 +230,9 @@ jobs:
             - name: Run native Windows Rust regression tests
               if: matrix.arch == 'x64'
               run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target '${{ matrix.target }}'
+            - name: Report Windows artifact sizes
+              run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
+              continue-on-error: true
             - name: Normalize Windows asset names
               shell: pwsh
               run: |
@@ -278,6 +287,11 @@ jobs:
               with:
                   target: ${{ matrix.target }}
                   toolchain: ${{ matrix.toolchain }}
+            - name: Install and launch release RPM on Fedora 44
+              run: bash packaging/verify-fedora-rpm.sh src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
+            - name: Report Linux artifact sizes
+              run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
+              continue-on-error: true
             - name: Normalize Linux asset names
               run: |
                   version="${RELEASE_TAG#v}"
