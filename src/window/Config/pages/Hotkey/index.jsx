@@ -1,6 +1,6 @@
 import toast, { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { Card, CardBody, Button, Input, Tooltip } from '@nextui-org/react';
+import { Card, CardBody, Button, Input, Switch, Tooltip } from '@nextui-org/react';
 import { LuRotateCcw, LuX, LuInfo } from 'react-icons/lu';
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api';
@@ -131,12 +131,23 @@ export default function Hotkey() {
     const [ocrTranslate, setOcrTranslate] = useConfig('hotkey_ocr_translate', '', { sync: false });
     const { t } = useTranslation();
     const [trusted, setTrusted] = useState(null);
+    const [capabilities, setCapabilities] = useState(null);
+    const [preview, setPreview] = useConfig('selection_preview', false);
+    const [seconds, setSeconds] = useConfig('selection_preview_seconds', 8);
     useEffect(() => {
-        if (osType === 'Darwin')
-            invoke('accessibility_permission', { request: false })
-                .then(setTrusted)
-                .catch(() => setTrusted(false));
-    }, []);
+        let mounted = true;
+        invoke('desktop_capabilities')
+            .then((info) => {
+                if (mounted) {
+                    setCapabilities(info);
+                    setTrusted(info?.trusted ?? false);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            mounted = false;
+        };
+    }, [selectionTranslate, clipboardTranslate]);
     const fields = [
         ['selection_translate', selectionTranslate, setSelectionTranslate],
         ['clipboard_translate', clipboardTranslate, setClipboardTranslate],
@@ -164,6 +175,52 @@ export default function Hotkey() {
                         >
                             {t('config.hotkey.check_permission')}
                         </Button>
+                    </div>
+                )}
+                {capabilities && (
+                    <div className='shortcut-intro'>
+                        <p>
+                            {t('config.hotkey.reader')}{' '}
+                            {{ uia: 'UI Automation', ax: 'macOS AX', x11: 'X11 PRIMARY', wayland: 'Wayland PRIMARY' }[
+                                capabilities.backend
+                            ] || t('config.quick_start.unavailable')}
+                        </p>
+                        <p>
+                            {t('config.hotkey.active_bindings')} · {t('config.hotkey.selection_translate')}{' '}
+                            <kbd>{capabilities.selection || t('config.quick_start.unavailable')}</kbd> ·{' '}
+                            {t('config.hotkey.clipboard_translate')}{' '}
+                            <kbd>{capabilities.clipboard || t('config.quick_start.unavailable')}</kbd>
+                        </p>
+                        {capabilities.backend === 'wayland' && <p>{t('config.hotkey.wayland_hint')}</p>}
+                        <p>{t('config.hotkey.manual_hint')}</p>
+                        {capabilities.preview && (
+                            <>
+                                <Switch
+                                    size='sm'
+                                    isSelected={preview === true}
+                                    onValueChange={setPreview}
+                                >
+                                    {t('config.hotkey.preview')}
+                                </Switch>
+                                {preview && seconds !== null && (
+                                    <Input
+                                        size='sm'
+                                        type='number'
+                                        min={2}
+                                        max={60}
+                                        label={t('config.hotkey.preview_seconds')}
+                                        defaultValue={String(seconds ?? 8)}
+                                        onChange={(e) => {
+                                            const n = e.target.valueAsNumber;
+                                            if (Number.isInteger(n) && n >= 2 && n <= 60) setSeconds(n);
+                                        }}
+                                        onBlur={(e) => {
+                                            e.target.value = String(seconds ?? 8);
+                                        }}
+                                    />
+                                )}
+                            </>
+                        )}
                     </div>
                 )}
                 {fields.map(([key, value, persist]) => (

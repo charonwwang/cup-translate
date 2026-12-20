@@ -1,7 +1,6 @@
 use crate::config::get;
 use crate::config::StoreWrapper;
 use crate::error::Error;
-use crate::StringWrapper;
 use crate::APP;
 use log::{error, info};
 use serde_json::{json, Value};
@@ -79,14 +78,8 @@ fn crop_in_bounds(
 }
 
 #[tauri::command]
-pub fn get_text(state: tauri::State<StringWrapper>) -> String {
-    match state.0.lock() {
-        Ok(guard) => guard.to_string(),
-        Err(_) => {
-            log::warn!("get_text: string state mutex poisoned, returning empty");
-            String::new()
-        }
-    }
+pub fn get_text() -> Option<crate::delivery::Message> {
+    crate::delivery::snapshot()
 }
 
 #[tauri::command]

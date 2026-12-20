@@ -168,6 +168,12 @@
                 "disable": "停用快捷鍵",
                 "cancel": "放棄修改",
                 "record_hint": "按下組合鍵後點確定；Esc 取消修改。",
+                "active_bindings": "已註冊快捷鍵",
+                "reader": "選取文字讀取方式",
+                "wayland_hint": "Wayland 可能限制全域快捷鍵與選取文字的讀取。",
+                "manual_hint": "無法取詞時，請手動複製後從系統匣選擇剪貼簿翻譯，或使用輸入翻譯。",
+                "preview": "預覽翻譯時保留原視窗焦點",
+                "preview_seconds": "預覽停留時間（2 至 60 秒）",
                 "selection_translate_description": "翻譯目前選取的文字，不讀取剪貼簿裡的舊內容。預設 Alt+T。",
                 "clipboard_translate_description": "獨立翻譯已複製到剪貼簿的文字，無需選取文字。預設 Alt+Shift+T。"
             },

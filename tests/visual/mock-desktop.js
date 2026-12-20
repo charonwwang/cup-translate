@@ -127,7 +127,7 @@ window.__TAURI_IPC__ = async (args) => {
             ])
                 header.setUint16(offset, value, true);
             value = Array.from(bytes);
-        } else if (cmd === 'get_text') value = source;
+        } else if (cmd === 'get_text') value = { id: 1, kind: 'text', text: source, activation: 'focus' };
         else if (cmd === 'lang_detect') value = params.get('detect') || 'en';
         else if (cmd === 'piper_catalog')
             value = {

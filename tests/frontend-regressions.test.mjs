@@ -25,7 +25,7 @@ test('input-translate clears the source atom, not just local state', async () =>
 
     assert.doesNotMatch(source, /setSourceText\('', true\)/, 'the bogus forceSync argument must be gone');
 
-    const branch = source.slice(source.indexOf("text === '[INPUT_TRANSLATE]'"));
+    const branch = source.slice(source.indexOf("kind === 'input'"));
     const body = branch.slice(0, branch.indexOf('} else if'));
     assert.match(body, /setSourceText\(''\)/, 'local state must be cleared');
     assert.match(body, /syncSourceText\(\)/, 'the atom must be synced too');

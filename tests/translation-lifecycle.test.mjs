@@ -61,12 +61,14 @@ test('eligibility refresh preserves mounted cards while the local status query i
 
 async function sourceHarness({ plugin = false, incremental = false } = {}) {
     const source = await readFile('src/window/Translate/components/SourceArea/index.jsx', 'utf8');
-    const start = source.indexOf('const handleNewText = async (text) => {');
+    const start = source.indexOf('const handleNewText = async ({ kind, text, activation, id }) => {');
     const end = source.indexOf('// Keep the native event listener stable', start);
     const ocr = deferred();
     let text = '';
     const environment = {
         inputEpoch: { current: 0 },
+        sourceTextChangeTimerRef: { current: null },
+        setPreviewId() {},
         invalidateRequests() {},
         hideWindow: false,
         appWindow: { show() {}, hide() {}, setFocus() {} },
@@ -101,8 +103,8 @@ for (const plugin of [false, true]) {
     for (const incremental of [false, true]) {
         test(`stale ${plugin ? 'plugin' : 'builtin'} OCR cannot overwrite/append to newer input (incremental=${incremental})`, async () => {
             const harness = await sourceHarness({ plugin, incremental });
-            await harness.handle('[IMAGE_TRANSLATE]');
-            await harness.handle('new selection');
+            await harness.handle({ kind: 'image', text: '', activation: 'focus', id: 1 });
+            await harness.handle({ kind: 'selection', text: 'new selection', activation: 'focus', id: 2 });
             harness.ocr.resolve('old screenshot');
             await tick();
             assert.equal(harness.text(), 'new selection');
@@ -110,8 +112,8 @@ for (const plugin of [false, true]) {
     }
     test(`stale ${plugin ? 'plugin' : 'builtin'} OCR errors cannot overwrite newer input`, async () => {
         const harness = await sourceHarness({ plugin });
-        await harness.handle('[IMAGE_TRANSLATE]');
-        await harness.handle('new selection');
+        await harness.handle({ kind: 'image', text: '', activation: 'focus', id: 1 });
+        await harness.handle({ kind: 'selection', text: 'new selection', activation: 'focus', id: 2 });
         harness.ocr.reject(new Error('old OCR failed'));
         await tick();
         assert.equal(harness.text(), 'new selection');
@@ -248,4 +250,14 @@ test('cancellation during native registration prevents inference dispatch', asyn
     registration.resolve('request-2');
     await assert.rejects(pending, { name: 'AbortError' });
     assert.deepEqual(commands, ['local_mt_prepare_request', 'local_mt_cancel_request']);
+});
+
+test('sentinel text stays literal when received as selection, clipboard, or external input', async () => {
+    for (const kind of ['text', 'selection', 'clipboard']) {
+        for (const text of ['[INPUT_TRANSLATE]', '[IMAGE_TRANSLATE]']) {
+            const harness = await sourceHarness();
+            await harness.handle({ kind, text, activation: 'focus', id: 1 });
+            assert.equal(harness.text(), text);
+        }
+    }
 });

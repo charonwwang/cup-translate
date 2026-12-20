@@ -418,6 +418,17 @@ mod tests {
 }
 
 #[tauri::command]
+pub fn desktop_capabilities() -> serde_json::Value {
+    serde_json::json!({
+        "backend": crate::selection::backend(),
+        "trusted": accessibility_permission(false),
+        "selection": registered_accelerator("hotkey_selection_translate"),
+        "clipboard": registered_accelerator("hotkey_clipboard_translate"),
+        "preview": cfg!(all(windows, target_arch = "x86_64")),
+    })
+}
+
+#[tauri::command]
 pub fn accessibility_permission(request: bool) -> bool {
     #[cfg(target_os = "macos")]
     {

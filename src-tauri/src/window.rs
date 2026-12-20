@@ -4,7 +4,7 @@ use std::fs;
 use crate::config::get_i64;
 use crate::config::get_str;
 use crate::config::set;
-use crate::StringWrapper;
+use crate::delivery::{self, Kind};
 use crate::APP;
 #[cfg(target_os = "macos")]
 use dirs::cache_dir;
@@ -111,24 +111,8 @@ fn window_monitor_or_default(window: &tauri::Window) -> Option<Monitor> {
 /// 无可用显示器时的保守 DPI（逻辑坐标即物理坐标）
 const FALLBACK_DPI: f64 = 1.0;
 
-/// 安全写入 StringWrapper 状态；AppHandle 未初始化或锁中毒时记录警告而非 panic。
-fn set_text_state(text: &str) {
-    let Some(app_handle) = APP.get() else {
-        warn!("set_text_state: app not initialized, dropping text state");
-        return;
-    };
-    let state: tauri::State<StringWrapper> = app_handle.state();
-    let lock_result = state.0.lock();
-    match lock_result {
-        Ok(mut guard) => {
-            guard.replace_range(.., text);
-        }
-        Err(_) => warn!("set_text_state: string state mutex poisoned, dropping text state"),
-    }
-}
-
 // Creating a window on the mouse monitor
-fn build_window(label: &str, title: &str) -> (Window, bool) {
+fn build_window(label: &str, title: &str, activate: bool) -> (Window, bool) {
     use mouse_position::mouse_position::{Mouse, Position};
 
     let mouse_position = match Mouse::get_mouse_position() {
@@ -154,8 +138,10 @@ fn build_window(label: &str, title: &str) -> (Window, bool) {
     match app_handle.get_window(label) {
         Some(v) => {
             info!("Window existence: {}", label);
-            if let Err(e) = v.set_focus() {
-                warn!("Failed to focus window {label}: {e:?}");
+            if activate {
+                if let Err(e) = v.set_focus() {
+                    warn!("Failed to focus window {label}: {e:?}");
+                }
             }
             (v, true)
         }
@@ -167,7 +153,7 @@ fn build_window(label: &str, title: &str) -> (Window, bool) {
                 tauri::WindowUrl::App("index.html".into()),
             )
             .position(position.x.into(), position.y.into())
-            .focused(true)
+            .focused(activate)
             .title(title)
             .visible(false);
 
@@ -203,7 +189,7 @@ fn build_window(label: &str, title: &str) -> (Window, bool) {
 }
 
 pub fn config_window() {
-    let (window, _exists) = build_window("config", "Config");
+    let (window, _exists) = build_window("config", "Config", true);
     if let Err(e) = window.set_min_size(Some(tauri::LogicalSize::new(800, 400))) {
         warn!("Failed to set config window min size: {e:?}");
     }
@@ -215,7 +201,7 @@ pub fn config_window() {
     }
 }
 
-fn translate_window() -> Window {
+fn translate_window(activate: bool) -> Window {
     use mouse_position::mouse_position::{Mouse, Position};
     // Mouse physical position
     let mut mouse_position = match Mouse::get_mouse_position() {
@@ -225,8 +211,25 @@ fn translate_window() -> Window {
             Position { x: 0, y: 0 }
         }
     };
-    let (window, exists) = build_window("translate", "Translate");
-    if exists {
+    let (window, exists) = build_window("translate", "Translate", activate);
+    if exists && activate {
+        // Preserve a user's placement unless its display disappeared.
+        if let (Ok(p), Ok(monitors)) = (window.outer_position(), window.available_monitors()) {
+            if !monitors.is_empty()
+                && !monitors.iter().any(|m| {
+                    point_in_monitor(
+                        p.x,
+                        p.y,
+                        m.position().x,
+                        m.position().y,
+                        m.size().width,
+                        m.size().height,
+                    )
+                })
+            {
+                let _ = window.center();
+            }
+        }
         return window;
     }
     if let Err(e) = window.set_skip_taskbar(true) {
@@ -248,15 +251,40 @@ fn translate_window() -> Window {
         }
     };
 
-    let monitor = window_monitor_or_default(&window);
+    let position_type = get_str("translate_window_position").unwrap_or_else(|| "mouse".to_string());
+    let x = get_i64("translate_window_position_x").unwrap_or_default();
+    let y = get_i64("translate_window_position_y").unwrap_or_default();
+    let saved = if position_type == "mouse" {
+        None
+    } else {
+        window.available_monitors().ok().and_then(|monitors| {
+            monitors.into_iter().find(|m| {
+                point_in_monitor(
+                    (x as f64 * m.scale_factor()) as i32,
+                    (y as f64 * m.scale_factor()) as i32,
+                    m.position().x,
+                    m.position().y,
+                    m.size().width,
+                    m.size().height,
+                )
+            })
+        })
+    };
+    let detached = position_type != "mouse" && saved.is_none();
+    let monitor = saved
+        .or_else(|| get_current_monitor(mouse_position.x, mouse_position.y))
+        .or_else(|| window_monitor_or_default(&window));
     let dpi = monitor.as_ref().map_or(FALLBACK_DPI, |m| m.scale_factor());
-
     let _ = window.set_size(tauri::PhysicalSize::new(
         (width as f64) * dpi,
         (height as f64) * dpi,
     ));
-
-    let position_type = get_str("translate_window_position").unwrap_or_else(|| "mouse".to_string());
+    if detached {
+        if let Some(monitor) = &monitor {
+            let _ = window.set_position(*monitor.position());
+            return window;
+        }
+    }
 
     match (position_type.as_str(), monitor) {
         ("mouse", Some(monitor)) => {
@@ -293,11 +321,9 @@ fn translate_window() -> Window {
             }
         }
         _ => {
-            let position_x = get_i64("translate_window_position_x").unwrap_or_default();
-            let position_y = get_i64("translate_window_position_y").unwrap_or_default();
             let _ = window.set_position(tauri::PhysicalPosition::new(
-                (position_x as f64) * dpi,
-                (position_y as f64) * dpi,
+                (x as f64) * dpi,
+                (y as f64) * dpi,
             ));
         }
     }
@@ -305,141 +331,9 @@ fn translate_window() -> Window {
     window
 }
 
-/// 用 CGEvent 模拟 Cmd+C（不需要 Automation 权限，只需 Accessibility）
-#[cfg(target_os = "macos")]
-fn simulate_copy_with_cg_event() {
-    use core_graphics::event::{CGEvent, CGEventTapLocation, CGKeyCode};
-    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-    let source =
-        CGEventSource::new(CGEventSourceStateID::HIDSystemState).expect("create event source");
-    let cmd_key: CGKeyCode = 0x37;
-    let key_down =
-        CGEvent::new_keyboard_event(source.clone(), cmd_key, true).expect("create key down");
-    key_down.set_flags(core_graphics::event::CGEventFlags::CGEventFlagCommand);
-    key_down.post(CGEventTapLocation::HID);
-    let c_key: CGKeyCode = 0x08;
-    let c_down = CGEvent::new_keyboard_event(source.clone(), c_key, true).expect("create c down");
-    c_down.set_flags(core_graphics::event::CGEventFlags::CGEventFlagCommand);
-    c_down.post(CGEventTapLocation::HID);
-    let c_up = CGEvent::new_keyboard_event(source.clone(), c_key, false).expect("create c up");
-    c_up.post(CGEventTapLocation::HID);
-    let cmd_up = CGEvent::new_keyboard_event(source, cmd_key, false).expect("create cmd up");
-    cmd_up.post(CGEventTapLocation::HID);
-    std::thread::sleep(std::time::Duration::from_millis(80));
-}
-
-/// 兜底取词：模拟 Cmd+C 把选区写进剪贴板，读出后**把剪贴板还原如初**。
-///
-/// 为什么必须还原：模拟 Cmd+C 会覆盖用户剪贴板。用户只是想划词翻译，
-/// 却发现自己原先复制的内容被换成了刚划中的文字——属于静默的数据丢失。
-///
-/// 还原语义（见 [`restore_action`]）：
-/// - 原本有文本 -> 写回原文本；
-/// - 原本没有文本（空剪贴板 / 只有图片或文件）-> **清空**剪贴板。
-///   修复前这两种「无文本」的情况会被 `.filter(|s| !s.is_empty())` 归成 None，
-///   于是跳过还原，选区文字被留在剪贴板里；
-///   即「划词翻译凭空往剪贴板塞了一段文本」，正是本函数要消除的副作用。
-///
-/// 返回取到的选区文本；没取到则返回 None（此时同样会还原剪贴板）。
-#[cfg(target_os = "macos")]
-fn copy_selection_via_cgevent() -> Option<String> {
-    let mut clipboard = arboard::Clipboard::new().ok();
-
-    // 区分「原本就没有文本」与「压根读不到剪贴板」：
-    // 前者要清空还原，后者无从还原（保持现状，不做破坏性操作）。
-    let saved: Option<Option<String>> = clipboard
-        .as_mut()
-        .map(|c| c.get_text().ok())
-        .map(|maybe_text| maybe_text.filter(|s| !s.is_empty()));
-
-    // 必须在模拟 Cmd+C 前清空剪贴板，否则当应用没有辅助功能权限、Cmd+C 没有
-    // 真正执行时，下面读到的仍是用户原来的剪贴板内容，会被误判成选中文本。
-    // 清空失败时也无法区分新旧内容，直接放弃兜底，不做破坏性操作。
-    if saved.is_none() {
-        warn!("selection_translate: cannot read clipboard before CGEvent fallback");
-        return None;
-    }
-    if let Some(c) = clipboard.as_mut() {
-        if let Err(e) = c.clear() {
-            warn!("selection_translate: failed to clear clipboard before CGEvent copy: {e:?}");
-            return None;
-        }
-    } else {
-        return None;
-    }
-
-    simulate_copy_with_cg_event();
-
-    let mut selection: Option<String> = None;
-    // 等待目标应用把选区写入刚清空的剪贴板。多轮短轮询比单次固定等待更稳。
-    for _ in 0..4 {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        if let Some(c) = clipboard.as_mut() {
-            if let Ok(clip_text) = c.get_text() {
-                if !clip_text.trim().is_empty() {
-                    info!("selection_translate: got text via CGEvent copy");
-                    selection = Some(clip_text);
-                    break;
-                }
-            }
-        }
-    }
-
-    if let (Some(c), Some(saved)) = (clipboard.as_mut(), saved.as_ref()) {
-        // saved: Option<String>；包装成 Option<Option<&str>> 以保留三层语义
-        match restore_action(Some(saved.as_deref())) {
-            RestoreAction::SetText(text) => match c.set_text(text) {
-                Ok(()) => info!("selection_translate: clipboard text restored"),
-                Err(e) => warn!("selection_translate: failed to restore clipboard: {e:?}"),
-            },
-            RestoreAction::Clear => match c.clear() {
-                Ok(()) => {
-                    info!("selection_translate: clipboard cleared back to its original empty state")
-                }
-                Err(e) => warn!("selection_translate: failed to clear clipboard: {e:?}"),
-            },
-            RestoreAction::Nothing => {}
-        }
-    }
-
-    selection
-}
-
-/// 还原剪贴板时该做什么。抽成纯函数以便单测（无需真实剪贴板）。
-///
-/// 参数是备份的**三层**结果，不能提前压平：
-/// - `None`：压根读不到剪贴板 -> 不做破坏性操作
-/// - `Some(None)`：读到了但没有文本（空 / 只有图片或文件）-> 清空
-/// - `Some(Some(text))`：原本就有文本 -> 写回
-///
-/// 注意别把参数写成 `Option<Option<String>>` 再 `as_deref()`：
-/// 那会把 `Some(None)` 与 `None` 合并成同一个 `None`，
-/// 使「原本为空」这条路径退化成「不还原」，修复就白做了。
-#[cfg(target_os = "macos")]
-#[derive(Debug, PartialEq, Eq)]
-enum RestoreAction<'a> {
-    /// 把原文本写回去
-    SetText(&'a str),
-    /// 原本没有文本，清空剪贴板
-    Clear,
-    /// 原本读不到剪贴板，不做任何破坏性操作
-    Nothing,
-}
-
-/// 依据备份结果决定还原动作。`saved` 的三层语义见 [`RestoreAction`] 的文档。
-#[cfg(target_os = "macos")]
-fn restore_action(saved: Option<Option<&str>>) -> RestoreAction<'_> {
-    match saved {
-        Some(Some(text)) if !text.is_empty() => RestoreAction::SetText(text),
-        // 备份成功但内容为空：必须清空，否则选区文字会残留在剪贴板里
-        Some(Some(_)) | Some(None) => RestoreAction::Clear,
-        None => RestoreAction::Nothing,
-    }
-}
-
 /// 划词翻译：读取当前选中文本并翻译（不含剪贴板兜底）
 #[cfg(target_os = "macos")]
-fn selected_text() -> String {
+pub(crate) fn selected_text() -> String {
     use accessibility_ng::{AXUIElement, AXUIElementAttributes};
     let system = AXUIElement::system_wide();
     let _ = system.set_messaging_timeout(0.25);
@@ -464,32 +358,17 @@ fn selected_text() -> String {
         .unwrap_or_default()
 }
 
-#[cfg(not(target_os = "macos"))]
-fn selected_text() -> String {
-    selection::get_text()
+pub fn selection_translate() {
+    let id = delivery::begin();
+    tauri::async_runtime::spawn(async move {
+        let text = crate::selection::latest(id).await.unwrap_or_default();
+        if delivery::current(id) {
+            finish_selection(id, text);
+        }
+    });
 }
 
-pub fn selection_translate() {
-    // selection::get_text on macOS also runs an unbounded osascript fallback.
-    // Read AX directly so failure reaches our bounded CGEvent fallback instead.
-    // 短暂延迟让 AX API 有时间注册选区
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    let mut text = selected_text();
-    // 重试一次：首次可能因时序问题读不到
-    if text.trim().is_empty() {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        text = selected_text();
-    }
-
-    // 兜底：用 CGEvent 模拟 Cmd+C 获取选中文本（不需要 Automation 权限）
-    #[cfg(target_os = "macos")]
-    if text.trim().is_empty() {
-        info!("selection_translate: trying CGEvent Cmd+C fallback");
-        if let Some(clip_text) = copy_selection_via_cgevent() {
-            text = clip_text;
-        }
-    }
-
+fn finish_selection(id: u64, text: String) {
     if text.trim().is_empty() {
         warn!("selection_translate: no text selected");
         let app_handle = APP.get();
@@ -508,24 +387,21 @@ pub fn selection_translate() {
         return;
     }
 
-    set_text_state(&text);
-    let window = translate_window();
-    if let Err(error) = window.emit("new_text", text) {
-        log::warn!(
-            "Failed to send selected text to translation window: {}",
-            error
-        );
-    }
+    deliver(id, Kind::Selection, text);
 }
 
 /// 剪贴板翻译：读取剪贴板内容并翻译（独立于划词翻译）
 pub fn clipboard_translate() {
+    let id = delivery::begin();
     let text = if let Ok(mut clipboard) = arboard::Clipboard::new() {
         clipboard.get_text().unwrap_or_default()
     } else {
         String::new()
     };
 
+    if !delivery::current(id) {
+        return;
+    }
     if text.trim().is_empty() {
         warn!("clipboard_translate: clipboard is empty");
         let app_handle = APP.get();
@@ -542,51 +418,81 @@ pub fn clipboard_translate() {
         return;
     }
 
-    set_text_state(&text);
-    let window = translate_window();
-    if let Err(error) = window.emit("new_text", text) {
-        log::warn!(
-            "Failed to send clipboard text to translation window: {}",
-            error
-        );
-    }
+    deliver(id, Kind::Clipboard, text);
+}
+
+pub fn monitored_clipboard_translate(text: String) {
+    deliver(delivery::begin(), Kind::Clipboard, text);
 }
 
 pub fn input_translate() {
-    // Clear State
-    set_text_state("[INPUT_TRANSLATE]");
-    let window = translate_window();
-    let position_type = get_str("translate_window_position").unwrap_or_else(|| "mouse".to_string());
-    if position_type == "mouse" {
+    deliver(delivery::begin(), Kind::Input, String::new());
+}
+
+pub fn text_translate(text: String) {
+    deliver(delivery::begin(), Kind::Text, text);
+}
+
+pub fn image_translate() {
+    deliver(delivery::begin(), Kind::Image, String::new());
+}
+
+fn deliver(id: u64, kind: Kind, text: String) {
+    let preview = cfg!(all(windows, target_arch = "x86_64"))
+        && kind == Kind::Selection
+        && crate::config::get_bool("selection_preview").unwrap_or(false)
+        && !crate::config::get_bool("translate_hide_window").unwrap_or(false);
+    let Some(message) = delivery::publish(id, kind, text, preview) else {
+        return;
+    };
+    let window = translate_window(message.activation == "focus");
+    if window.label() != "translate" || !delivery::current(id) {
+        return;
+    }
+    if kind == Kind::Input
+        && get_str("translate_window_position")
+            .as_deref()
+            .unwrap_or("mouse")
+            == "mouse"
+    {
         if let Err(e) = window.center() {
             warn!("Failed to center input_translate window: {e:?}");
         }
     }
-
-    if let Err(e) = window.emit("new_text", "[INPUT_TRANSLATE]") {
-        warn!("Failed to emit new_text to input_translate window: {e:?}");
+    #[cfg(windows)]
+    if preview {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        };
+        // Use the live Tauri HWND. Avoid ShowWindow's activating path.
+        if let Ok(hwnd) = window.hwnd() {
+            if let Err(e) = unsafe {
+                SetWindowPos(
+                    HWND(hwnd.0 as _),
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                )
+            } {
+                warn!("Selection preview unavailable: {e}");
+            }
+        }
     }
-}
-
-pub fn text_translate(text: String) {
-    // Clear State
-    set_text_state(&text);
-    let window = translate_window();
-    if let Err(e) = window.emit("new_text", text) {
-        warn!("Failed to emit new_text to translate window: {e:?}");
-    }
-}
-
-pub fn image_translate() {
-    set_text_state("[IMAGE_TRANSLATE]");
-    let window = translate_window();
-    if let Err(e) = window.emit("new_text", "[IMAGE_TRANSLATE]") {
-        warn!("Failed to emit new_text to image_translate window: {e:?}");
+    if let Err(error) = window.emit("new_text", message) {
+        if kind == Kind::Selection {
+            warn!("Failed to send selected text to translation window: {error}");
+        } else {
+            warn!("Failed to send {kind:?} to translation window: {error}");
+        }
     }
 }
 
 pub fn recognize_window() {
-    let (window, exists) = build_window("recognize", "Recognize");
+    let (window, exists) = build_window("recognize", "Recognize", true);
     if exists {
         if let Err(e) = window.emit("new_image", "") {
             warn!("Failed to emit new_image to recognize window: {e:?}");
@@ -619,7 +525,7 @@ pub fn recognize_window() {
 
 #[cfg(not(target_os = "macos"))]
 fn screenshot_window() -> Window {
-    let (window, _exists) = build_window("screenshot", "Screenshot");
+    let (window, _exists) = build_window("screenshot", "Screenshot", true);
 
     if let Err(e) = window.set_skip_taskbar(true) {
         warn!("Failed to set screenshot window skip_taskbar: {e:?}");
@@ -754,6 +660,7 @@ pub fn ocr_recognize() {
     }
 }
 pub fn ocr_translate() {
+    let id = delivery::begin();
     #[cfg(target_os = "macos")]
     {
         let Some(app_handle) = APP.get() else {
@@ -777,7 +684,7 @@ pub fn ocr_translate() {
         let path = app_cache_dir_path.to_string_lossy().replace("\\\\?\\", "");
         println!("Screenshot path: {}", path);
         if macos_capture_screenshot(&path) {
-            image_translate();
+            deliver(id, Kind::Image, String::new());
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -785,7 +692,7 @@ pub fn ocr_translate() {
         let window = screenshot_window();
         let window_ = window.clone();
         window.listen("success", move |event| {
-            image_translate();
+            deliver(id, Kind::Image, String::new());
             window_.unlisten(event.id())
         });
     }
@@ -793,7 +700,7 @@ pub fn ocr_translate() {
 
 #[tauri::command(async)]
 pub fn updater_window() {
-    let (window, _exists) = build_window("updater", "Updater");
+    let (window, _exists) = build_window("updater", "Updater", true);
     if let Err(e) = window.set_min_size(Some(tauri::LogicalSize::new(600, 400))) {
         warn!("Failed to set updater window min size: {e:?}");
     }
@@ -807,7 +714,39 @@ pub fn updater_window() {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use super::{point_in_monitor, remove_stale_screenshot, restore_action, RestoreAction};
+    use super::{point_in_monitor, remove_stale_screenshot};
+
+    // Historical restoration model for the original five clipboard regressions.
+    // Kept exclusively as a test reference. No production path writes the pasteboard.
+    /// 还原剪贴板时该做什么。抽成纯函数以便单测（无需真实剪贴板）。
+    ///
+    /// 参数是备份的**三层**结果，不能提前压平：
+    /// - `None`：压根读不到剪贴板 -> 不做破坏性操作
+    /// - `Some(None)`：读到了但没有文本（空 / 只有图片或文件）-> 清空
+    /// - `Some(Some(text))`：原本就有文本 -> 写回
+    ///
+    /// 注意别把参数写成 `Option<Option<String>>` 再 `as_deref()`：
+    /// 那会把 `Some(None)` 与 `None` 合并成同一个 `None`，
+    /// 使「原本为空」这条路径退化成「不还原」，修复就白做了。
+    #[derive(Debug, PartialEq, Eq)]
+    enum RestoreAction<'a> {
+        /// 把原文本写回去
+        SetText(&'a str),
+        /// 原本没有文本，清空剪贴板
+        Clear,
+        /// 原本读不到剪贴板，不做任何破坏性操作
+        Nothing,
+    }
+
+    /// 依据备份结果决定还原动作。`saved` 的三层语义见 [`RestoreAction`] 的文档。
+    fn restore_action(saved: Option<Option<&str>>) -> RestoreAction<'_> {
+        match saved {
+            Some(Some(text)) if !text.is_empty() => RestoreAction::SetText(text),
+            // 备份成功但内容为空：必须清空，否则选区文字会残留在剪贴板里
+            Some(Some(_)) | Some(None) => RestoreAction::Clear,
+            None => RestoreAction::Nothing,
+        }
+    }
 
     // 左右并排双屏：左屏起点 0、宽 1920；右屏起点 1920、宽 1920
     const LEFT_X: i32 = 0;

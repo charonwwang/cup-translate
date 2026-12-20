@@ -398,6 +398,7 @@ export default function Translate() {
                         <div>
                             {serviceInstanceConfigMap !== null && (
                                 <SourceArea
+                                    pined={pined}
                                     pluginList={pluginList}
                                     serviceInstanceConfigMap={serviceInstanceConfigMap}
                                 />

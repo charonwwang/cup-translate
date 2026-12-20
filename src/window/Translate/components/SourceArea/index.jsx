@@ -1,3 +1,4 @@
+import { armPreview, subscribeTranslations } from '../../delivery';
 import SpeechPreference from '../../../../components/SpeechPreference';
 import { resolveSpeechService } from '../../../../utils/speechService';
 import { invalidateRequests } from '../../../../utils/requestRuntime';
@@ -43,8 +44,20 @@ export default function SourceArea(props) {
     const [hideWindow] = useConfig('translate_hide_window', false);
     const [hideSource] = useConfig('hide_source', false);
     const [ttsPluginInfo, setTtsPluginInfo] = useState();
-    const [windowType, setWindowType] = useState('[SELECTION_TRANSLATE]');
-    const initialTextLoaded = useRef(false);
+    const [windowType, setWindowType] = useState('selection');
+    const lastMessage = useRef(0);
+    const [previewId, setPreviewId] = useState(null);
+    const [previewSeconds] = useConfig('selection_preview_seconds', 8);
+    useEffect(() => {
+        if (!previewId || props.pined) return;
+        return armPreview({
+            host: document.documentElement,
+            delay: Math.min(60, Math.max(2, Number(previewSeconds) || 8)) * 1000,
+            close: () => {
+                if (lastMessage.current === previewId) appWindow.close();
+            },
+        });
+    }, [previewId, props.pined, previewSeconds]);
     const toastStyle = useToastStyle();
 
     /**
@@ -81,36 +94,49 @@ export default function SourceArea(props) {
     const sourceMode = classifySourceText(sourceText);
 
     const inputEpoch = useRef(0);
+    const manualRevision = useRef(0);
+    const beginEdit = () => {
+        manualRevision.current += 1;
+        clearTimeout(sourceTextChangeTimerRef.current);
+        invalidateRequests();
+        return ++inputEpoch.current;
+    };
     useEffect(
         () => () => {
             inputEpoch.current += 1;
+            clearTimeout(sourceTextChangeTimerRef.current);
         },
         []
     );
-    const handleNewText = async (text) => {
+    const handleNewText = async ({ kind, text, activation, id }) => {
         const epoch = ++inputEpoch.current;
         const current = () => epoch === inputEpoch.current;
         invalidateRequests();
+        clearTimeout(sourceTextChangeTimerRef.current);
+        sourceTextChangeTimerRef.current = null;
         text = text.trim();
-        if (hideWindow) {
+        const preview = activation === 'preview' && !hideWindow;
+        setPreviewId(preview ? id : null);
+        if (hideWindow && kind !== 'input') {
             appWindow.hide();
-        } else {
+        } else if (!preview) {
             appWindow.show();
             appWindow.setFocus();
         }
         // 清空检测语言
         setDetectLanguage('');
-        if (text === '[INPUT_TRANSLATE]') {
-            setWindowType('[INPUT_TRANSLATE]');
-            appWindow.show();
-            appWindow.setFocus();
+        if (kind === 'input') {
+            setWindowType('input');
+            requestAnimationFrame(() => {
+                if (current()) textAreaRef.current?.focus();
+            });
             // setSourceText 来自 useSyncAtom，是普通 useState setter（只接受一个参数），
             // 且不会自动写回 sourceTextAtom。必须显式 syncSourceText()，
             // 否则界面清空了、atom 里还留着上一次的文本，TargetArea 会继续显示旧译文。
             setSourceText('');
             syncSourceText();
-        } else if (text === '[IMAGE_TRANSLATE]') {
-            setWindowType('[IMAGE_TRANSLATE]');
+        } else if (kind === 'image') {
+            setWindowType('image');
             const base64 = await invoke('get_base64');
             if (!current()) return;
             const serviceInstanceKey = recognizeServiceList[0];
@@ -208,7 +234,7 @@ export default function SourceArea(props) {
                 }
             }
         } else {
-            setWindowType('[SELECTION_TRANSLATE]');
+            setWindowType('selection');
             let newText = text.trim();
             if (deleteNewline) {
                 newText = text.replace(/\-\s+/g, '').replace(/\s+/g, ' ');
@@ -256,9 +282,9 @@ export default function SourceArea(props) {
         if (event.isComposing) return;
         if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
-            detect_language(sourceText).then(() => {
-                syncSourceText();
-            });
+            detect_language(sourceText)
+                .then(syncSourceText)
+                .catch(() => {});
         }
         if (event.key === 'Escape') {
             event.preventDefault();
@@ -306,28 +332,6 @@ export default function SourceArea(props) {
     };
 
     useEffect(() => {
-        if (hideWindow !== null) {
-            let disposed = false;
-            let stopListening;
-            listen('new_text', (event) => {
-                appWindow.setFocus();
-                handleNewTextRef.current(event.payload);
-            }).then((unlisten) => {
-                if (disposed) {
-                    unlisten();
-                } else {
-                    stopListening = unlisten;
-                }
-            });
-
-            return () => {
-                disposed = true;
-                stopListening?.();
-            };
-        }
-    }, [hideWindow]);
-
-    useEffect(() => {
         if (ttsServiceList?.length > 0 && getServiceSouceType(ttsServiceList[0]) === ServiceSourceType.PLUGIN) {
             readTextFile(`plugins/tts/${getServiceName(ttsServiceList[0])}/info.json`, {
                 dir: BaseDirectory.AppConfig,
@@ -346,23 +350,24 @@ export default function SourceArea(props) {
         }
     }, [ttsServiceList]);
 
+    const ready =
+        deleteNewline !== null &&
+        incrementalTranslate !== null &&
+        recognizeLanguage !== null &&
+        recognizeServiceList !== null &&
+        hideWindow !== null;
     useEffect(() => {
-        if (
-            deleteNewline !== null &&
-            incrementalTranslate !== null &&
-            recognizeLanguage !== null &&
-            recognizeServiceList !== null &&
-            hideWindow !== null
-        ) {
-            if (initialTextLoaded.current) return;
-            initialTextLoaded.current = true;
-            invoke('get_text')
-                .then((v) => {
-                    handleNewTextRef.current(v);
-                })
-                .catch((reason) => logError('Failed to read initial text: ' + reason));
-        }
-    }, [deleteNewline, incrementalTranslate, recognizeLanguage, recognizeServiceList, hideWindow]);
+        if (!ready) return;
+        const revision = manualRevision.current;
+        return subscribeTranslations({
+            state: lastMessage,
+            listen: (receive) => listen('new_text', (event) => receive(event.payload)),
+            snapshot: () => invoke('get_text'),
+            edited: () => manualRevision.current !== revision,
+            receive: (message) => handleNewTextRef.current(message),
+            error: () => logError('Failed to receive a translation request'),
+        });
+    }, [ready]);
 
     useEffect(() => {
         textAreaRef.current.style.height = '42px';
@@ -380,10 +385,10 @@ export default function SourceArea(props) {
     // 无法清理上一次调用留下的未触发定时器（连续输入时旧定时器会叠加触发）
     const sourceTextChangeTimerRef = useRef(null);
     const changeSourceText = async (text) => {
-        inputEpoch.current += 1;
-        invalidateRequests();
+        const epoch = beginEdit();
         setDetectLanguage('');
         await setSourceText(text);
+        if (epoch !== inputEpoch.current) return;
         if (dynamicTranslate) {
             if (sourceTextChangeTimerRef.current) {
                 clearTimeout(sourceTextChangeTimerRef.current);
@@ -397,10 +402,10 @@ export default function SourceArea(props) {
                 detect_language(text)
                     .catch((error) => {
                         logError('Language detection failed in dynamic translate');
-                        if (error?.name !== 'AbortError') setDetectLanguage('en');
+                        if (epoch === inputEpoch.current && error?.name !== 'AbortError') setDetectLanguage('en');
                     })
                     .then(() => {
-                        syncSourceText();
+                        if (epoch === inputEpoch.current) syncSourceText();
                     });
             }, 1000);
         }
@@ -488,12 +493,11 @@ export default function SourceArea(props) {
 
     return (
         <div
-            className={`cup-source-shell ${hideSource && windowType !== '[INPUT_TRANSLATE]' ? 'hidden' : ''}`}
+            className={`cup-source-shell ${hideSource && windowType !== 'input' ? 'hidden' : ''}`}
             style={{ '--cup4-base': `${appFontSize || 16}px` }}
         >
             <section className='cup-source-panel'>
                 <textarea
-                    autoFocus
                     ref={textAreaRef}
                     className={`cup-source-text ${sourceMode}`}
                     aria-label={t('translate.source')}
@@ -555,6 +559,7 @@ export default function SourceArea(props) {
                         title={t('translate.delete_newline')}
                         aria-label={t('translate.delete_newline')}
                         onClick={() => {
+                            beginEdit();
                             const newText = sourceText.replace(/\-\s+/g, '').replace(/\s+/g, ' ');
                             setSourceText(newText);
                             detect_language(newText)
@@ -573,6 +578,7 @@ export default function SourceArea(props) {
                         aria-label={t('common.clear')}
                         disabled={sourceText === ''}
                         onClick={() => {
+                            beginEdit();
                             setSourceText('');
                             commitSourceText('');
                             setDetectLanguage('');
@@ -586,9 +592,9 @@ export default function SourceArea(props) {
                         title={t('translate.translate')}
                         aria-label={t('translate.translate')}
                         onClick={() => {
-                            detect_language(sourceText).then(() => {
-                                syncSourceText();
-                            });
+                            detect_language(sourceText)
+                                .then(syncSourceText)
+                                .catch(() => {});
                         }}
                     >
                         <LuLanguages className='text-[14px]' />

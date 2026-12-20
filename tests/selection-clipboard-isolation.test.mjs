@@ -5,7 +5,7 @@ import test from 'node:test';
 test('macOS selection uses a bounded AX read without the upstream AppleScript fallback', async () => {
     const source = await readFile('src-tauri/src/window.rs', 'utf8');
     const start = source.indexOf('fn selected_text()');
-    const end = source.indexOf('#[cfg(not(target_os = "macos"))]', start);
+    const end = source.indexOf('pub fn selection_translate()', start);
     const mac = source.slice(start, end);
     assert.match(mac, /focused_uielement\(\)/);
     assert.match(mac, /focused_application\(\)/);
@@ -18,26 +18,23 @@ test('macOS selection uses a bounded AX read without the upstream AppleScript fa
     assert.doesNotMatch(selection, /use selection::get_text|let mut text = get_text\(\)/);
 });
 
-test('the macOS selection fallback clears the clipboard before simulating Cmd+C', async () => {
+test('macOS failed AX reads never clear, simulate Cmd+C, poll or restore the system pasteboard', async () => {
     const source = await readFile('src-tauri/src/window.rs', 'utf8');
-    const start = source.indexOf('fn copy_selection_via_cgevent()');
-    assert.notEqual(start, -1, 'the CGEvent selection fallback must exist');
-    const end = source.indexOf('/// 还原剪贴板时该做什么', start);
-    assert.notEqual(end, -1, 'the fallback function boundary must be locatable');
-    const body = source.slice(start, end);
-
-    const clearAt = body.indexOf('c.clear()');
-    const simulateAt = body.indexOf('simulate_copy_with_cg_event()');
-    assert.notEqual(clearAt, -1, 'the fallback must clear the old clipboard before copying');
-    assert.notEqual(simulateAt, -1, 'the fallback must simulate Cmd+C');
-    assert.ok(clearAt < simulateAt, 'clearing must happen before the synthetic Cmd+C');
-
-    assert.match(
-        body,
-        /failed to clear clipboard before CGEvent copy[\s\S]*return None;/,
-        'a failed clear must abort instead of reading stale clipboard text'
+    const reader = await readFile('src-tauri/src/selection.rs', 'utf8');
+    assert.doesNotMatch(
+        source + reader,
+        /copy_selection_via_cgevent|simulate_copy_with_cg_event|CGEvent::|CGEventTapLocation/
     );
-    assert.match(body, /for _ in 0\.\.4/, 'the fallback should poll briefly for the new clipboard text');
+    const start = source.indexOf('fn selected_text()');
+    const end = source.indexOf('pub fn clipboard_translate()', start);
+    assert.ok(start >= 0 && end > start);
+    assert.doesNotMatch(
+        source.slice(start, end) + reader,
+        /arboard|\.clear\(|\.set_text\(|\.get_text\(|osascript|pbcopy|pbpaste/
+    );
+    assert.match(reader, /accessibility_permission\(false\)/);
+    assert.match(reader, /crate::window::selected_text\(\)/);
+    assert.match(reader, /tokio::time::timeout/);
 });
 
 test('selection translation never directly falls back to the clipboard API', async () => {

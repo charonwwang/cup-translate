@@ -1,5 +1,5 @@
 use crate::clipboard_session::ClipboardSession;
-use crate::window::text_translate;
+use crate::window::monitored_clipboard_translate;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{ClipboardManager, Manager};
@@ -84,7 +84,7 @@ pub fn start_clipboard_monitor(app_handle: tauri::AppHandle) {
                     .ok()
                     .and_then(|session| session.changed(started, &mut previous, text));
                 if let Some(text) = changed {
-                    text_translate(text);
+                    monitored_clipboard_translate(text);
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(500));

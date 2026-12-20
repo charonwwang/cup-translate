@@ -64,13 +64,15 @@ impl NotificationKind {
         match self {
             NotificationKind::SelectionTranslateEmpty => NotificationText {
                 title: "Selection Translate",
-                body: "No selected text found. Select some text first, then press the shortcut. \
-                       If this keeps failing, allow this app to control \"System Events\" in \
-                       System Settings -> Privacy & Security -> Automation.",
+                body: match crate::selection::backend() {
+                    "ax" => "No selection available. Check Accessibility permission or copy text and choose Clipboard Translate in the tray.",
+                    "wayland" => "Wayland may restrict selections. Copy text and choose Clipboard Translate or Input Translate in the tray.",
+                    _ => "No readable selection. Copy text and choose Clipboard Translate or Input Translate in the tray.",
+                },
             },
             NotificationKind::ClipboardTranslateEmpty => NotificationText {
                 title: "Clipboard Translate",
-                body: "The clipboard is empty. Copy some text (Cmd+C) first, then press the shortcut.",
+                body: "The clipboard is empty. Copy some text first, then press the shortcut.",
             },
             NotificationKind::ServerStartFailed => NotificationText {
                 title: "Server start failed",
@@ -91,11 +93,15 @@ impl NotificationKind {
         match self {
             NotificationKind::SelectionTranslateEmpty => NotificationText {
                 title: "划词翻译",
-                body: "未获取到选中文本。请先选中文字再按快捷键。若持续失败，请在 系统设置→隐私与安全→自动化 中允许本应用控制「系统事件」。",
+                body: match crate::selection::backend() {
+                    "ax" => "无法读取选区。请检查辅助功能权限，或手动复制后从托盘选择剪贴板翻译。",
+                    "wayland" => "Wayland 可能限制读取选区。请手动复制后从托盘选择剪贴板翻译，或使用输入翻译。",
+                    _ => "无法读取选区。请手动复制后从托盘选择剪贴板翻译，或使用输入翻译。",
+                },
             },
             NotificationKind::ClipboardTranslateEmpty => NotificationText {
                 title: "剪贴板翻译",
-                body: "剪贴板为空。请先复制文本（Cmd+C）再按快捷键。",
+                body: "剪贴板为空。请先复制文本再按快捷键。",
             },
             NotificationKind::ServerStartFailed => NotificationText {
                 title: "本地服务启动失败",

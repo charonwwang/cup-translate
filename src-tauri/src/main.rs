@@ -10,6 +10,7 @@ mod clipboard_session;
 mod cmd;
 mod config;
 mod credentials;
+mod delivery;
 mod error;
 mod hotkey;
 #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", not(windows))))]
@@ -46,6 +47,7 @@ mod piper;
 mod plugin_package;
 mod qwen_tts;
 mod screenshot;
+mod selection;
 mod server;
 mod system_ocr;
 mod tray;
@@ -83,9 +85,6 @@ use window::updater_window;
 
 // Global AppHandle
 pub static APP: OnceCell<tauri::AppHandle> = OnceCell::new();
-
-// Text to be translated
-pub struct StringWrapper(pub Mutex<String>);
 
 /// 决定本次启动使用的语言检测引擎，并把 `bing` 迁移掉。
 ///
@@ -170,7 +169,6 @@ fn main() {
             app.manage(QuickStart(std::sync::atomic::AtomicBool::new(
                 new_profile && first_run,
             )));
-            app.manage(StringWrapper(Mutex::new("".to_string())));
             info!(
                 "Startup config ready after {} ms",
                 started.elapsed().as_millis()
@@ -262,6 +260,7 @@ fn main() {
             open_devtools,
             register_shortcut_by_frontend,
             quick_start_status,
+            desktop_capabilities,
             quick_start_action,
             accessibility_permission,
             update_tray,
