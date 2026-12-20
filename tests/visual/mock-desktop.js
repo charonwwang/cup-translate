@@ -66,6 +66,7 @@ const fixtureHistory = params.has('history')
 const installedModels = new Set();
 const installedVoices = new Set();
 let kokoroInstalled = false;
+let firstRun = params.has('firstRun');
 let eventId = 0;
 const events = new Map();
 window.__TAURI_METADATA__ = { __currentWindow: { label: view }, __windows: [{ label: view }] };
@@ -81,7 +82,16 @@ window.__TAURI_IPC__ = async (args) => {
         else if (cmd === 'plugin:store|delete') value = settings.delete(args.key);
         else if (cmd === 'plugin:store|keys') value = [...settings.keys()];
         else if (cmd === 'plugin:autostart|is_enabled') value = false;
-        else if (cmd === 'font_list') value = ['Arial', 'PingFang SC'];
+        else if (cmd === 'quick_start_status' && firstRun) {
+            value = {
+                selection: params.has('conflict') ? null : 'Alt+T',
+                clipboard: 'Alt+Shift+T',
+                trusted: !params.has('denied'),
+            };
+        } else if (cmd === 'quick_start_action') {
+            if (args.action === 'dismiss') firstRun = false;
+            window.__fixtureAction = args.action;
+        } else if (cmd === 'font_list') value = ['Arial', 'PingFang SC'];
         else if (cmd === 'plugin:sql|select') {
             value = args.query.includes('COUNT(*)')
                 ? [{ 'COUNT(*)': fixtureHistory.length }]

@@ -12,6 +12,8 @@
 - `?view=translate&scenario=error`：失败与重试。
 - `?view=translate&scenario=loading`：持续加载。
 - `?view=config`：设置页，八个原有分区均可进入。
+- `?view=config&firstRun=1` 模拟新配置。核对实际快捷键、试译、输入与关闭。去掉 `firstRun` 时隐藏引导。
+- `?view=config&firstRun=1&conflict=1&denied=1&theme=dark&font=20` 模拟快捷键冲突与辅助功能拒权，检查大字号下的改键入口。动作仅记录在夹具内。
 
 页面直接加载 `/src/main.jsx`，桌面 IPC、文件、数据库、HTTP、剪贴板全部模拟在内存中；不读取真实配置，不访问翻译服务，不写系统剪贴板。更改设置只影响本页，刷新后还原。窗口操作和原生功能需在 Tauri 客户端中验收。
 

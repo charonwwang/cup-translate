@@ -47,6 +47,14 @@
             "he": "希伯来语"
         },
         "config": {
+            "quick_start": {
+                "title": "选中文字，按快捷键翻译",
+                "unavailable": "未启用或冲突",
+                "google": "默认使用 Google，原文将发送至在线服务",
+                "custom": "按当前服务设置翻译，可能联网",
+                "example": "翻译示例",
+                "failed": "操作失败，请重试或检查快捷键设置。"
+            },
             "general": {
                 "label": "常规设置",
                 "title": "常规设置",

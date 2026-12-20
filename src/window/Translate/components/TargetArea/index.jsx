@@ -376,6 +376,7 @@ export default function TargetArea(props) {
                 ? serviceInstanceConfigMap[currentTranslateServiceInstanceKey]
                 : null;
             if (!isServiceConfigured(translateServiceName, skipCheckConfig)) {
+                clearTimeout(timeout);
                 info(`[${currentTranslateServiceInstanceKey}]skipped: unconfigured, request not sent`);
                 setIsLoading(false);
                 setSkipped(true);
@@ -394,6 +395,7 @@ export default function TargetArea(props) {
                     const status = pair ? await invoke('local_mt_model_status', { pair }) : { installed: false };
                     if (activeRequest.current !== id || signal.aborted) return;
                     if (!status.installed) {
+                        clearTimeout(timeout);
                         info(`[${currentTranslateServiceInstanceKey}]skipped: local_mt model not downloaded`);
                         setIsLoading(false);
                         setSkipped(true);
@@ -402,6 +404,7 @@ export default function TargetArea(props) {
                     }
                 } catch {
                     // 状态检查失败不阻塞翻译，继续尝试
+                    if (activeRequest.current !== id || signal.aborted) return;
                 }
             }
         }
@@ -419,6 +422,7 @@ export default function TargetArea(props) {
                 try {
                     [func, utils] = await invoke_plugin('translate', translateServiceName);
                 } catch (e) {
+                    clearTimeout(timeout);
                     info(`[${currentTranslateServiceInstanceKey}]failed`);
                     if (activeRequest.current !== id || signal.aborted) return;
                     setError(e.toString());
@@ -426,6 +430,8 @@ export default function TargetArea(props) {
                     setHide(false);
                     return;
                 }
+                // Loading the plugin can outlive the request. Do not send obsolete text to its entry point.
+                if (activeRequest.current !== id || signal.aborted) return;
                 func(
                     sourceText.trim(),
                     pluginInfo.language[activeSourceLanguage] ?? pluginInfo.language[sourceLanguage],
@@ -487,6 +493,8 @@ export default function TargetArea(props) {
                     }
                 );
             } else {
+                clearTimeout(timeout);
+                setIsLoading(false);
                 setError(t('common.language_not_supported'));
             }
         } else {
@@ -574,6 +582,8 @@ export default function TargetArea(props) {
                         }
                     );
             } else {
+                clearTimeout(timeout);
+                setIsLoading(false);
                 setError(t('common.language_not_supported'));
             }
         }

@@ -4,8 +4,8 @@
 mod backup;
 mod backup_path;
 mod clipboard;
+mod clipboard_session;
 mod cmd;
-mod plugin_package;
 mod config;
 mod credentials;
 mod error;
@@ -41,6 +41,7 @@ mod piper;
 )))]
 #[path = "piper_unsupported.rs"]
 mod piper;
+mod plugin_package;
 mod qwen_tts;
 mod screenshot;
 mod server;
@@ -61,9 +62,9 @@ use lang_detect::*;
 use local_mt::*;
 use local_mt_tasks::{local_mt_cancel_request, local_mt_prepare_request};
 use log::{info, warn, LevelFilter};
+use model_checks::*;
 use once_cell::sync::OnceCell;
 use piper::*;
-use model_checks::*;
 use qwen_tts::*;
 use screenshot::screenshot;
 use server::*;
@@ -110,6 +111,8 @@ fn resolve_detect_engine(stored: Option<serde_json::Value>) -> String {
 }
 
 fn main() {
+    let started = std::time::Instant::now();
+    let desktop_probe = std::env::var("CUP_DESKTOP_PROBE").as_deref() == Ok("1");
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, cwd| {
             // 文案按 app_language 本地化（见 notification.rs）。
@@ -138,8 +141,17 @@ fn main() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_fs_watch::init())
         .system_tray(tauri::SystemTray::new())
-        .setup(|app| {
+        .setup(move |app| {
             info!("============== Start App ==============");
+            #[cfg(target_os = "linux")]
+            if desktop_probe {
+                // Display hints can coexist under XWayland. Never infer permissions from them.
+                info!(
+                    "Desktop probe: Wayland display present={}, X display present={}",
+                    std::env::var_os("WAYLAND_DISPLAY").is_some(),
+                    std::env::var_os("DISPLAY").is_some()
+                );
+            }
             #[cfg(target_os = "macos")]
             {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -150,14 +162,17 @@ fn main() {
             APP.get_or_init(|| app.handle());
             // Init Config
             info!("Init Config Store");
-            init_config(app);
-            // Check First Run
-            if is_first_run() {
-                // Open Config Window
-                info!("First Run, opening config window");
-                config_window();
-            }
+            let new_profile = init_config(app);
+            // Capture first-run state before tray and shortcut defaults are saved.
+            let first_run = is_first_run();
+            app.manage(QuickStart(std::sync::atomic::AtomicBool::new(
+                new_profile && first_run,
+            )));
             app.manage(StringWrapper(Mutex::new("".to_string())));
+            info!(
+                "Startup config ready after {} ms",
+                started.elapsed().as_millis()
+            );
             // Update Tray Menu
             update_tray(app.app_handle(), "".to_string(), "".to_string());
             // Start http server
@@ -179,6 +194,10 @@ fn main() {
                     }
                 }
             }
+            info!(
+                "Startup shortcut registration finished after {} ms",
+                started.elapsed().as_millis()
+            );
             if get("proxy_enable").and_then(|value| value.as_bool()) == Some(true)
                 && set_proxy().is_err()
             {
@@ -214,9 +233,18 @@ fn main() {
                 }
             };
             app.manage(ClipboardMonitorEnableWrapper(Mutex::new(
-                clipboard_monitor.to_string(),
+                clipboard_session::ClipboardSession::new(clipboard_monitor),
             )));
-            start_clipboard_monitor(app.handle());
+            if clipboard_monitor {
+                start_clipboard_monitor(app.handle());
+            }
+            info!(
+                "Startup background services initialized after {} ms",
+                started.elapsed().as_millis()
+            );
+            if first_run {
+                config_window();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -231,6 +259,8 @@ fn main() {
             run_binary,
             open_devtools,
             register_shortcut_by_frontend,
+            quick_start_status,
+            quick_start_action,
             accessibility_permission,
             update_tray,
             updater_window,
@@ -286,7 +316,19 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         // 窗口关闭不退出
-        .run(|_app_handle, event| {
+        .run(move |_app_handle, event| {
+            if desktop_probe {
+                if let tauri::RunEvent::WindowEvent {
+                    label,
+                    event: tauri::WindowEvent::Focused(focused),
+                    ..
+                } = &event
+                {
+                    if label == "translate" {
+                        info!("Desktop probe: translate focused={focused}");
+                    }
+                }
+            }
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
                 api.prevent_exit();
             }

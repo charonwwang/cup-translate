@@ -13,14 +13,23 @@ pub struct StoreWrapper(pub Mutex<Store<Wry>>);
 /// 避免老用户升级后设置丢失（服务配置、密钥、快捷键等）。
 const LEGACY_IDENTIFIER: &str = "com.pot-app.desktop";
 
-pub fn init_config(app: &mut tauri::App) {
+/// Returns true only for a new profile, never an unreadable or migrated file.
+pub fn init_config(app: &mut tauri::App) -> bool {
     let identifier = app.config().tauri.bundle.identifier.clone();
 
     let Some(config_path) = config_dir() else {
         log::warn!("init_config: cannot resolve config dir, config persistence disabled");
-        return;
+        return false;
     };
     let config_dir_path = config_path.join(&identifier);
+    let new_profile = matches!(config_dir_path.join("config.json").try_exists(), Ok(false))
+        && matches!(
+            config_path
+                .join(LEGACY_IDENTIFIER)
+                .join("config.json")
+                .try_exists(),
+            Ok(false)
+        );
     let config_path = config_dir_path.join("config.json");
 
     // 一次性迁移：新配置不存在、但旧配置存在时，把旧目录复制过来
@@ -55,6 +64,7 @@ pub fn init_config(app: &mut tauri::App) {
         warn!("Service availability check failed: {:?}", e);
     }
     prune_unconfigured_dead_services();
+    new_profile
 }
 
 /// 把旧配置目录**原子地**迁移到新位置。
@@ -348,7 +358,10 @@ pub fn get_plugin_list(plugin_type: &str) -> Option<Vec<String>> {
     let plugin_dir = config_dir.join("plugins");
     let plugin_dir = plugin_dir.join(plugin_type);
 
-    Some(crate::plugin_package::discover(plugin_dir.parent()?, plugin_type))
+    Some(crate::plugin_package::discover(
+        plugin_dir.parent()?,
+        plugin_type,
+    ))
 }
 
 pub fn get(key: &str) -> Option<Value> {

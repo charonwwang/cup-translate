@@ -1,3 +1,4 @@
+import QuickStart from './QuickStart';
 import ConfigTransfer from '../../components/ConfigTransfer';
 import { enable, isEnabled, disable } from 'tauri-plugin-autostart-api';
 import { DropdownTrigger } from '@nextui-org/react';
@@ -11,7 +12,6 @@ import { Dropdown } from '@nextui-org/react';
 import { info } from 'tauri-plugin-log-api';
 import { Button } from '@nextui-org/react';
 import { Switch } from '@nextui-org/react';
-import 'flag-icons/css/flag-icons.min.css';
 import { Input } from '@nextui-org/react';
 import { Card } from '@nextui-org/react';
 import { invoke } from '@tauri-apps/api';
@@ -132,6 +132,7 @@ export default function General() {
     return (
         <>
             <Toaster />
+            <QuickStart />
             <Card
                 data-cup-card
                 className='mb-[10px]'

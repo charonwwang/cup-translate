@@ -28,8 +28,8 @@ i18n.use(initReactI18next).init({
     fallbackLng: {
         zh_tw: ['zh_cn'],
         zh_cn: ['zh_tw'],
-        pt_pt: ['pt_br'],
-        pt_br: ['pt_pt'],
+        pt_pt: ['pt_br', 'en'],
+        pt_br: ['pt_pt', 'en'],
         // nb_no / nn_no 此前互相指向对方，但两者都只有 2 个 key（Ok / Lingva），
         // 这种互指**提供不了任何回退**——查 nb_no 缺失后转到 nn_no，而 nn_no
         // 同样缺失，白绕一圈才落到 default。两者都没有内容时，直接回退英文，

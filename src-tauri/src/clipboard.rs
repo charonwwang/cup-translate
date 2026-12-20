@@ -1,9 +1,41 @@
+use crate::clipboard_session::ClipboardSession;
 use crate::window::text_translate;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{ClipboardManager, Manager};
 
-pub struct ClipboardMonitorEnableWrapper(pub Mutex<String>);
+pub struct ClipboardMonitorEnableWrapper(pub Mutex<ClipboardSession>);
+
+/// Reconcile only after the backend store has been refreshed and unlocked.
+pub fn sync_clipboard_monitor(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<ClipboardMonitorEnableWrapper>() else {
+        return;
+    };
+    let enabled = {
+        let Ok(mut current) = state.0.lock() else {
+            log::warn!("Clipboard monitor state unavailable");
+            return;
+        };
+        let enabled = crate::config::get_bool("clipboard_monitor").unwrap_or(false);
+        if !current.update(enabled) {
+            return;
+        }
+        enabled
+    };
+    if let Err(e) = app.emit_all("clipboard_monitor_changed", enabled) {
+        log::warn!("Failed to broadcast clipboard setting: {e:?}");
+    }
+    if let Err(e) = app
+        .tray_handle()
+        .get_item("clipboard_monitor")
+        .set_selected(enabled)
+    {
+        log::warn!("Failed to update tray clipboard_monitor state: {e:?}");
+    }
+    if enabled {
+        start_clipboard_monitor(app.app_handle());
+    }
+}
 
 /// 是否已有一个轮询线程在跑。
 ///
@@ -33,32 +65,30 @@ pub fn start_clipboard_monitor(app_handle: tauri::AppHandle) {
         // 用 None 表示「尚未建立基线」：开启监控时不应把剪贴板里已有的旧内容
         // 当成一次新复制去翻译（此前 pre_text 初始化为 ""，导致一开开关就弹窗
         // 翻译剪贴板里的旧文本）。第一次成功读取只用来建立基线。
-        let mut pre_text: Option<String> = None;
+        let mut previous = None;
         loop {
             let handle = app_handle.app_handle();
             let state = handle.state::<ClipboardMonitorEnableWrapper>();
-            if let Ok(clipboard_monitor) = state.0.try_lock() {
-                if clipboard_monitor.contains("true") {
-                    if let Ok(Some(v)) = app_handle.clipboard_manager().read_text() {
-                        match &pre_text {
-                            // 仅当内容相对上次基线发生变化时才翻译
-                            Some(previous) if *previous == v => {}
-                            Some(_) => {
-                                text_translate(v.clone());
-                                pre_text = Some(v);
-                            }
-                            // 首次读取：只建立基线，不翻译
-                            None => pre_text = Some(v),
-                        }
-                    }
-                } else {
-                    break;
+            // Never hold the control lock while calling desktop APIs.
+            let started = match state.0.lock() {
+                Ok(current) if current.enabled => *current,
+                _ => {
+                    MONITOR_RUNNING.store(false, Ordering::Release);
+                    return;
+                }
+            };
+            if let Ok(Some(text)) = app_handle.clipboard_manager().read_text() {
+                let changed = state
+                    .0
+                    .lock()
+                    .ok()
+                    .and_then(|session| session.changed(started, &mut previous, text));
+                if let Some(text) = changed {
+                    text_translate(text);
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
-        // 线程退出时释放启动权，允许下次开关重新拉起
-        MONITOR_RUNNING.store(false, Ordering::Release);
     });
 }
 

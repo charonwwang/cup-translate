@@ -1,7 +1,7 @@
-name: Verify Windows and Linux builds
+name: Verify desktop builds
 on:
     push:
-        branches: [master]
+        branches: [master, 'codex/verify-desktop-*']
         paths:
             - 'src-tauri/**'
             - '.cargo/**'
@@ -10,12 +10,16 @@ on:
             - '.gitattributes'
             - 'public/**'
             - 'package.json'
+            - 'vite.config.js'
+            - 'docs/research/bench/desktop-assets.mjs'
+            - 'scripts/report-desktop-size.mjs'
             - 'pnpm-lock.yaml'
             - '.github/actions/**'
             - '.github/workflows/build-desktop.yml'
     workflow_dispatch:
 env:
     ESPEAK_STATIC_CRT: '1'
+    CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
 permissions:
     contents: read
 concurrency:
@@ -24,13 +28,15 @@ concurrency:
 jobs:
     windows:
         runs-on: windows-latest
-        timeout-minutes: 60
+        timeout-minutes: 90
         strategy:
             fail-fast: false
             matrix:
                 target: [x86_64-pc-windows-msvc, i686-pc-windows-msvc, aarch64-pc-windows-msvc]
         steps:
             - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
             - uses: actions/setup-node@v4
               with:
                   node-version: 22
@@ -42,15 +48,60 @@ jobs:
                   targets: ${{ matrix.target }}
             - run: pnpm install --frozen-lockfile
             - run: pnpm test
+            - name: Verify frontend resource budget
+              if: matrix.target == 'x86_64-pc-windows-msvc'
+              env:
+                  TAURI_PLATFORM: windows
+              run: pnpm check:assets
             - name: Build unsigned installer without publishing
               shell: pwsh
               run: |
                   pnpm tauri build --target '${{ matrix.target }}' -b nsis
+            - name: Report build sizes
+              run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
+              continue-on-error: true
+            - name: Test native Windows build
+              if: matrix.target == 'x86_64-pc-windows-msvc'
+              run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target '${{ matrix.target }}'
             - uses: actions/upload-artifact@v4
+              if: "!startsWith(github.ref_name, 'codex/')"
               with:
                   name: verify-windows-${{ matrix.target }}
                   path: src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
                   if-no-files-found: error
+    macos:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: macos-15
+                      target: aarch64-apple-darwin
+                    - os: macos-15-intel
+                      target: x86_64-apple-darwin
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
+        env:
+            MACOSX_DEPLOYMENT_TARGET: '10.15'
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+            - uses: pnpm/action-setup@v4
+              with:
+                  version: 9
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: ${{ matrix.target }}
+            - run: command -v cmake || brew install cmake
+            - run: pnpm install --frozen-lockfile
+            - run: pnpm test
+            - run: TAURI_PLATFORM=macos pnpm check:assets
+            - run: pnpm tauri build --bundles app --target "${{ matrix.target }}"
+            - run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target "${{ matrix.target }}"
+            - run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
     linux:
         runs-on: ${{ matrix.os }}
         timeout-minutes: 90
@@ -68,6 +119,8 @@ jobs:
                       os: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
             - name: Build Debian and RPM packages without publishing
               uses: ./.github/actions/build-for-linux
               env:
@@ -75,7 +128,11 @@ jobs:
               with:
                   target: ${{ matrix.target }}
                   toolchain: stable
+            - name: Report build sizes
+              run: node scripts/report-desktop-size.mjs "${{ matrix.target }}"
+              continue-on-error: true
             - uses: actions/upload-artifact@v4
+              if: "!startsWith(github.ref_name, 'codex/')"
               with:
                   name: verify-linux-${{ matrix.target }}
                   path: |

@@ -116,6 +116,7 @@ pub fn tray_event_handler(app: &AppHandle, event: SystemTrayEvent) {
         SystemTrayEvent::MenuItemClick { id, .. } => match id.as_str() {
             "input_translate" => on_input_translate_click(),
             "copy_source" => on_auto_copy_click(app, "source"),
+            "clipboard_translate" => crate::window::clipboard_translate(),
             "clipboard_monitor" => on_clipboard_monitor_click(app),
             "copy_target" => on_auto_copy_click(app, "target"),
             "copy_source_target" => on_auto_copy_click(app, "source_target"),
@@ -155,34 +156,9 @@ fn on_input_translate_click() {
     input_translate();
 }
 fn on_clipboard_monitor_click(app: &AppHandle) {
-    let enable_clipboard_monitor = match get_bool("clipboard_monitor") {
-        Some(v) => v,
-        None => {
-            set("clipboard_monitor", false);
-            false
-        }
-    };
-    let current = !enable_clipboard_monitor;
-    // Update Config File
+    let current = !get_bool("clipboard_monitor").unwrap_or(false);
     set("clipboard_monitor", current);
-    // Update State and Start Monitor
-    let state = app.state::<ClipboardMonitorEnableWrapper>();
-    if let Ok(mut guard) = state.0.lock() {
-        guard.replace_range(.., &current.to_string());
-    } else {
-        log::warn!("Clipboard monitor state mutex poisoned, skipping state update");
-    }
-    if current {
-        start_clipboard_monitor(app.app_handle());
-    }
-    // Update Tray Menu Status
-    if let Err(e) = app
-        .tray_handle()
-        .get_item("clipboard_monitor")
-        .set_selected(current)
-    {
-        log::warn!("Failed to update tray clipboard_monitor state: {e:?}");
-    }
+    sync_clipboard_monitor(app);
 }
 fn on_auto_copy_click(app: &AppHandle, mode: &str) {
     info!("Set copy mode to: {}", mode);
@@ -241,6 +217,8 @@ fn on_quit_click(app: &AppHandle) {
 }
 
 fn tray_menu_en() -> tauri::SystemTrayMenu {
+    let clipboard_translate =
+        CustomMenuItem::new("clipboard_translate", "Translate clipboard once");
     let input_translate = CustomMenuItem::new("input_translate", "Input Translate");
     let copy_source = CustomMenuItem::new("copy_source", "Source");
     let copy_target = CustomMenuItem::new("copy_target", "Target");
@@ -256,6 +234,7 @@ fn tray_menu_en() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Quit");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Auto Copy",
@@ -279,6 +258,7 @@ fn tray_menu_en() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_zh_cn() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new("clipboard_translate", "翻译剪贴板内容");
     let input_translate = CustomMenuItem::new("input_translate", "输入翻译");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "监听剪切板");
     let copy_source = CustomMenuItem::new("copy_source", "原文");
@@ -295,6 +275,7 @@ fn tray_menu_zh_cn() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "退出");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "自动复制",
@@ -318,6 +299,7 @@ fn tray_menu_zh_cn() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_zh_tw() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new("clipboard_translate", "翻譯剪貼簿內容");
     let input_translate = CustomMenuItem::new("input_translate", "輸入翻譯");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "偵聽剪貼簿");
     let copy_source = CustomMenuItem::new("copy_source", "原文");
@@ -334,6 +316,7 @@ fn tray_menu_zh_tw() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "退出");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "自動複製",
@@ -357,6 +340,8 @@ fn tray_menu_zh_tw() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_ja() -> tauri::SystemTrayMenu {
+    let clipboard_translate =
+        CustomMenuItem::new("clipboard_translate", "クリップボードの内容を翻訳");
     let input_translate = CustomMenuItem::new("input_translate", "翻訳を入力");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "クリップボードを監視する");
     let copy_source = CustomMenuItem::new("copy_source", "原文");
@@ -373,6 +358,7 @@ fn tray_menu_ja() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "退出する");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "自動コピー",
@@ -396,6 +382,7 @@ fn tray_menu_ja() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_ko() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new("clipboard_translate", "클립보드 내용 번역");
     let input_translate = CustomMenuItem::new("input_translate", "입력 번역");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "감청 전단판");
     let copy_source = CustomMenuItem::new("copy_source", "원문");
@@ -412,6 +399,7 @@ fn tray_menu_ko() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "퇴출");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "자동 복사",
@@ -435,6 +423,10 @@ fn tray_menu_ko() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_fr() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new(
+        "clipboard_translate",
+        "Traduire le contenu du presse-papiers",
+    );
     let input_translate = CustomMenuItem::new("input_translate", "Traduction d'entrée");
     let clipboard_monitor =
         CustomMenuItem::new("clipboard_monitor", "Surveiller le presse-papiers");
@@ -452,6 +444,7 @@ fn tray_menu_fr() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Quitter");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Copier automatiquement",
@@ -474,6 +467,8 @@ fn tray_menu_fr() -> tauri::SystemTrayMenu {
         .add_item(quit)
 }
 fn tray_menu_de() -> tauri::SystemTrayMenu {
+    let clipboard_translate =
+        CustomMenuItem::new("clipboard_translate", "Zwischenablage übersetzen");
     let input_translate = CustomMenuItem::new("input_translate", "Eingabeübersetzung");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "Zwischenablage überwachen");
     let copy_source = CustomMenuItem::new("copy_source", "Quelle");
@@ -490,6 +485,7 @@ fn tray_menu_de() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Beenden");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Automatisch kopieren",
@@ -513,6 +509,8 @@ fn tray_menu_de() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_ru() -> tauri::SystemTrayMenu {
+    let clipboard_translate =
+        CustomMenuItem::new("clipboard_translate", "Перевести содержимое буфера обмена");
     let input_translate = CustomMenuItem::new("input_translate", "Ввод перевода");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "Следить за буфером обмена");
     let copy_source = CustomMenuItem::new("copy_source", "Источник");
@@ -529,6 +527,7 @@ fn tray_menu_ru() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Выход");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Автоматическое копирование",
@@ -552,6 +551,7 @@ fn tray_menu_ru() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_fa() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new("clipboard_translate", "ترجمهٔ محتوای کلیپ‌بورد");
     let input_translate = CustomMenuItem::new("input_translate", "متن");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "گوش دادن به تخته برش");
     let copy_source = CustomMenuItem::new("copy_source", "منبع");
@@ -568,6 +568,7 @@ fn tray_menu_fa() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "خروج");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "کپی خودکار",
@@ -591,6 +592,10 @@ fn tray_menu_fa() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_pt_br() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new(
+        "clipboard_translate",
+        "Traduzir conteúdo da área de transferência",
+    );
     let input_translate = CustomMenuItem::new("input_translate", "Traduzir Entrada");
     let clipboard_monitor =
         CustomMenuItem::new("clipboard_monitor", "Monitorando a área de transferência");
@@ -608,6 +613,7 @@ fn tray_menu_pt_br() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Sair");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Copiar Automaticamente",
@@ -631,6 +637,8 @@ fn tray_menu_pt_br() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_uk() -> tauri::SystemTrayMenu {
+    let clipboard_translate =
+        CustomMenuItem::new("clipboard_translate", "Перекласти вміст буфера обміну");
     let input_translate = CustomMenuItem::new("input_translate", "Введення перекладу");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "Стежити за буфером обміну");
     let copy_source = CustomMenuItem::new("copy_source", "Джерело");
@@ -647,6 +655,7 @@ fn tray_menu_uk() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Вихід");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Автоматичне копіювання",
@@ -670,6 +679,10 @@ fn tray_menu_uk() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_es() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new(
+        "clipboard_translate",
+        "Traducir el contenido del portapapeles",
+    );
     let input_translate = CustomMenuItem::new("input_translate", "Traducción de texto");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "Vigilar el portapapeles");
     let copy_source = CustomMenuItem::new("copy_source", "Origen");
@@ -685,6 +698,7 @@ fn tray_menu_es() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Salir");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Copia automática",
@@ -708,6 +722,8 @@ fn tray_menu_es() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_it() -> tauri::SystemTrayMenu {
+    let clipboard_translate =
+        CustomMenuItem::new("clipboard_translate", "Traduci il contenuto degli appunti");
     let input_translate = CustomMenuItem::new("input_translate", "Input di traduzione");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "Monitora gli appunti");
     let copy_source = CustomMenuItem::new("copy_source", "Origine");
@@ -723,6 +739,7 @@ fn tray_menu_it() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Esci");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Copia automatica",
@@ -746,6 +763,10 @@ fn tray_menu_it() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_pt_pt() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new(
+        "clipboard_translate",
+        "Traduzir o conteúdo da área de transferência",
+    );
     let input_translate = CustomMenuItem::new("input_translate", "Tradução do Texto");
     let clipboard_monitor =
         CustomMenuItem::new("clipboard_monitor", "Monitorizar a área de transferência");
@@ -762,6 +783,7 @@ fn tray_menu_pt_pt() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "Sair");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "Cópia automática",
@@ -785,6 +807,7 @@ fn tray_menu_pt_pt() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_ar() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new("clipboard_translate", "ترجمة محتوى الحافظة");
     let input_translate = CustomMenuItem::new("input_translate", "تحديد النص");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "مراقبة الحافظة");
     let copy_source = CustomMenuItem::new("copy_source", "المصدر");
@@ -800,6 +823,7 @@ fn tray_menu_ar() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "خروج");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "النسخ التلقائي",
@@ -1000,7 +1024,7 @@ mod tests {
 
     // ---- 菜单项完整性：每个语言菜单必须含**同一套**菜单项 ----
     //
-    // 动机：17 个 tray_menu_xx() 各自手写（每个 13 个 CustomMenuItem），
+    // 动机：17 个 tray_menu_xx() 各自手写（每个 14 个 CustomMenuItem），
     // 少写一个 `.add_item(...)` 不会编译报错，只是那个语言下**菜单里没有这一项**。
     // 既有测试只覆盖「某语言有没有专属菜单」，覆盖不到「菜单里少了一项」——
     // 实测确认：从 fr 菜单删掉 `add_item(clipboard_monitor)` 后，全部测试仍然通过。
@@ -1062,11 +1086,11 @@ mod tests {
     #[test]
     fn every_language_menu_carries_the_same_items() {
         let base = ids_in(&tray_menu_of("en"));
-        // 13 个菜单项（含 Auto Copy 子菜单里的 4 个）
+        // 14 个菜单项（含 Auto Copy 子菜单里的 4 个）
         assert_eq!(
             base.len(),
-            13,
-            "the English tray menu should have 13 items, got {base:?}"
+            14,
+            "the English tray menu should have 14 items, got {base:?}"
         );
 
         for language in ALL_TRAY_MENUS {
@@ -1124,8 +1148,8 @@ mod tests {
             }
         }
         assert!(
-            ids.len() >= 13,
-            "expected at least 13 MenuItemClick arms in tray_event_handler, parsed {ids:?}"
+            ids.len() >= 14,
+            "expected at least 14 MenuItemClick arms in tray_event_handler, parsed {ids:?}"
         );
         ids
     }
@@ -1179,13 +1203,13 @@ mod tests {
         // 不要在测试里写死 "Auto Copy"——那会把「本来正确的本地化」判成失败。
         //
         // 定位方式：子菜单在 Debug 输出里出现在**它被 add_submenu 的位置**，
-        // 即第 3 项（index 2，前两项是 input_translate / clipboard_monitor）。
+        // 即第 4 项（index 3，前面是输入、单次剪贴板翻译和监听）。
         // 最初这里用了 `titles.last()`，结果取到的是 "Quit"，断言形同虚设
         // ——变异测试（把 de 的子菜单标题换成英文）没有失败，才发现取错了位置。
         for language in ALL_TRAY_MENUS {
             let titles = titles_in(&tray_menu_of(language));
             let submenu = titles
-                .get(2)
+                .get(3)
                 .unwrap_or_else(|| panic!("the '{language}' menu has too few titles: {titles:?}"));
             assert!(
                 !submenu.trim().is_empty(),
@@ -1201,13 +1225,14 @@ mod tests {
 
         // 英文基准必须是 "Auto Copy"，否则上面那条 `!=` 就失去了参照
         assert_eq!(
-            titles_in(&tray_menu_of("en")).get(2).map(String::as_str),
+            titles_in(&tray_menu_of("en")).get(3).map(String::as_str),
             Some("Auto Copy")
         );
     }
 }
 
 fn tray_menu_he() -> tauri::SystemTrayMenu {
+    let clipboard_translate = CustomMenuItem::new("clipboard_translate", "תרגום תוכן הלוח");
     let input_translate = CustomMenuItem::new("input_translate", "תרגם טקסט");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "ניטור לוח ההעתקה");
     let copy_source = CustomMenuItem::new("copy_source", "מקור");
@@ -1223,6 +1248,7 @@ fn tray_menu_he() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "יציאה");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "העתקה אוטומטית",
@@ -1246,6 +1272,8 @@ fn tray_menu_he() -> tauri::SystemTrayMenu {
 }
 
 fn tray_menu_ta() -> tauri::SystemTrayMenu {
+    let clipboard_translate =
+        CustomMenuItem::new("clipboard_translate", "கிளிப்போர்டு உள்ளடக்கத்தை மொழிபெயர்");
     let input_translate = CustomMenuItem::new("input_translate", "உரை மொழிபெயர்ப்பு");
     let clipboard_monitor = CustomMenuItem::new("clipboard_monitor", "இடைநிலை நினைவகத்தைக் கண்காணி");
     let copy_source = CustomMenuItem::new("copy_source", "மூலம்");
@@ -1261,6 +1289,7 @@ fn tray_menu_ta() -> tauri::SystemTrayMenu {
     let quit = CustomMenuItem::new("quit", "வெளியேறு");
     SystemTrayMenu::new()
         .add_item(input_translate)
+        .add_item(clipboard_translate)
         .add_item(clipboard_monitor)
         .add_submenu(SystemTraySubmenu::new(
             "தானியங்கி நகல்",

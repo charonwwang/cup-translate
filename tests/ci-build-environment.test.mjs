@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { hostBash } from './helpers/hostBash.mjs';
 
 test('Windows build dependency includes the corrected Win32 constant types', async () => {
     const lock = await readFile('src-tauri/Cargo.lock', 'utf8');
@@ -16,7 +17,7 @@ test('Linux build refreshes package indexes strictly and installs native CMake d
     assert.match(entrypoint, /APT::Update::Error-Mode=any/);
     assert.match(entrypoint, /cmake pkg-config file/);
     for (const script of ['.github/actions/build-for-linux/entrypoint.sh', '.github/actions/build.sh']) {
-        const result = spawnSync('bash', ['-n', script], { encoding: 'utf8' });
+        const result = spawnSync(hostBash, ['-n', script], { encoding: 'utf8' });
         assert.equal(result.status, 0, result.stderr);
     }
 });
@@ -67,7 +68,7 @@ test('Linux build selects a Node runtime executable on its native host', async (
         ['arm64', 'arm64'],
     ]) {
         const result = spawnSync(
-            'bash',
+            hostBash,
             [
                 '-c',
                 `uname() { echo "$BUILD_TEST_HOST"; }; ${selection}
@@ -81,8 +82,11 @@ echo "$node_arch"`,
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stdout.trim(), expected);
     }
-    const unsupported = spawnSync('bash', ['-c', `uname() { echo unsupported; }; ${selection}`]);
-    assert.notEqual(unsupported.status, 0);
+    const unsupported = spawnSync(hostBash, ['-c', `uname() { echo unsupported; }; ${selection}`], {
+        encoding: 'utf8',
+    });
+    assert.equal(unsupported.status, 1);
+    assert.match(unsupported.stderr, /Unsupported build host architecture/);
     assert.match(source, /file clang libclang-dev/);
 });
 

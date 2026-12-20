@@ -3,9 +3,11 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import test from 'node:test';
+import { hostBash } from './helpers/hostBash.mjs';
 
 const run = promisify(execFile);
 const script = 'scripts/check-linux-build-env.sh';
+const required = ['cargo', 'rustc', 'node', 'pnpm', 'cc', 'cmake'];
 
 /**
  * 背景：`scripts/check-linux-build-env.sh` 是 CLAUDE.md §9 要求的第一步
@@ -19,16 +21,36 @@ const script = 'scripts/check-linux-build-env.sh';
  * 下面把「非 Linux 平台不把 Linux 专项检查判为失败」钉成回归护栏。
  */
 
-async function runScript() {
+// Keep the repository checks (lockfile, allowBuilds, identifier, updater) real.
+// Supply known tool availability so this branch runs even on Linux CI or a
+// frontend-only development machine. Do not install or alter host tools.
+const fixture = `
+    uname() { echo Darwin; }
+    cargo() { echo fixture; }
+    rustc() { echo fixture; }
+    node() { echo fixture; }
+    pnpm() { echo fixture; }
+    cc() { [[ "$1" == --version ]] && echo fixture; }
+    cmake() { echo fixture; }
+    command() {
+        if [[ "$1" == -v && ( "$2" == pkg-config || "$2" == "$missing" ) ]]; then return 1; fi
+        builtin command "$@"
+    }
+    missing=$2
+    source "$1"
+`;
+
+async function runScript(args = [script]) {
     try {
-        const { stdout } = await run('bash', [script]);
+        const { stdout } = await run(hostBash, args);
         return { code: 0, stdout };
     } catch (e) {
-        return { code: e.code ?? 1, stdout: (e.stdout ?? '') + (e.stderr ?? '') };
+        if (typeof e.code !== 'number') throw e;
+        return { code: e.code, stdout: e.stdout + e.stderr };
     }
 }
 
-const isLinux = process.platform === 'linux';
+const runFixture = (missing = '') => runScript(['-c', fixture, 'test-env', script, missing]);
 
 test('the env check skips Linux-only sections instead of failing them off-Linux', async () => {
     const source = await readFile(script, 'utf8');
@@ -42,12 +64,7 @@ test('the env check skips Linux-only sections instead of failing them off-Linux'
 });
 
 test('off-Linux the script does not blame the host for missing Linux libraries', async () => {
-    if (isLinux) {
-        // 在 Linux 上这些检查本就应当真实执行，不适用的断言直接跳过
-        return;
-    }
-
-    const { stdout } = await runScript();
+    const { code, stdout } = process.platform === 'linux' ? await runFixture() : await runScript();
 
     // 关键的误导性输出不该再出现：不能说「缺 webkit2gtk 请去修」
     assert.doesNotMatch(
@@ -56,20 +73,28 @@ test('off-Linux the script does not blame the host for missing Linux libraries',
         'off-Linux the script must not report webkit2gtk as a missing requirement to fix'
     );
     assert.match(stdout, /跳过/, 'off-Linux the Linux-only checks should be reported as skipped');
+
+    // Keep the original host readiness requirement in addition to the deterministic fixtures.
+    assert.equal(code, 0, stdout);
+    assert.doesNotMatch(stdout, /✗/);
 });
 
 test('off-Linux the script exits 0 when no cross-platform check fails', async () => {
-    if (isLinux) {
-        return;
-    }
-
-    const { code, stdout } = await runScript();
-
-    // 本机（macOS）跨平台项确实全部通过：cargo/rustc/node/pnpm/cc/cmake、
-    // wry 版本、pnpm 放行、品牌与上游隔离。若将来某项真的坏了，这条会失败——
-    // 那正是我们想要的信号。
+    const { code, stdout } = await runFixture();
     assert.equal(code, 0, `the env check should succeed off-Linux, got exit ${code}:\n${stdout}`);
     assert.doesNotMatch(stdout, /✗/, `no check should fail off-Linux:\n${stdout}`);
+    for (const tool of required) assert.ok(stdout.includes(`${tool}: fixture`));
+    assert.match(stdout, /跳过 9 项 pkg-config/);
+    assert.match(stdout, /跳过 3 项链接检查/);
+    assert.match(stdout, /Darwin 的构建环境未被本脚本检查/);
+});
+
+test('a missing required tool must still fail the off-Linux check', async () => {
+    const { code, stdout } = await runFixture('cmake');
+    assert.equal(code, 1, stdout);
+    assert.match(stdout, /✗.*cmake 未安装/);
+    assert.match(stdout, /1 项失败/);
+    assert.doesNotMatch(stdout, /✗.*webkit2gtk/);
 });
 
 test('the script reports which platform it checked', async () => {
@@ -80,5 +105,5 @@ test('the script reports which platform it checked', async () => {
 });
 
 test('the script is syntactically valid bash', async () => {
-    await run('bash', ['-n', script]);
+    await run(hostBash, ['-n', script]);
 });

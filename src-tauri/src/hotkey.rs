@@ -26,6 +26,36 @@ fn registered_accelerator(name: &str) -> Option<String> {
     guard.as_ref()?.get(name).cloned()
 }
 
+// Visible only in the first session. No persistent flag or migration for existing profiles.
+pub struct QuickStart(pub std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+pub fn quick_start_status(state: tauri::State<QuickStart>) -> Option<serde_json::Value> {
+    state.0.load(std::sync::atomic::Ordering::Acquire).then(|| {
+        serde_json::json!({
+            "selection": registered_accelerator("hotkey_selection_translate"),
+            "clipboard": registered_accelerator("hotkey_clipboard_translate"),
+            "trusted": accessibility_permission(false),
+        })
+    })
+}
+
+#[tauri::command(async)]
+pub fn quick_start_action(state: tauri::State<QuickStart>, action: &str) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    if !state.0.load(Ordering::Acquire) {
+        return Err("Quick start is no longer active".into());
+    }
+    match action {
+        "dismiss" => state.0.store(false, Ordering::Release),
+        "input" => input_translate(),
+        "sample" => crate::window::text_translate("Hello, world!".into()),
+        "sample_zh" => crate::window::text_translate("你好，世界！".into()),
+        _ => return Err("Unknown quick start action".into()),
+    }
+    Ok(())
+}
+
 /// 写入/清除记账。`accelerator` 为 None 表示该键当前无绑定。
 fn set_registered_accelerator(name: &str, accelerator: Option<String>) {
     let Ok(mut guard) = REGISTERED.lock() else {

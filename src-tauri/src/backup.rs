@@ -215,6 +215,11 @@ pub async fn webdav(
     password: String,
     name: Option<String>,
 ) -> Result<String, Error> {
+    if crate::config::get_str("privacy_mode").as_deref() == Some("device_only") {
+        return Err(Error::Error(
+            "WebDAV is blocked by device-only policy".into(),
+        ));
+    }
     // build a client（reqwest_dav 内部用 reqwest 0.11，agent 需用其 re_exports 类型）
     let http_client = reqwest_dav::re_exports::reqwest::Client::builder()
         .timeout(BACKUP_HTTP_TIMEOUT)

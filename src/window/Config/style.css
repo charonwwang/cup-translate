@@ -308,3 +308,68 @@
 @media (max-width: 680px) { .shortcut-row { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
 .config-page-body [data-cup-card] { background: hsl(var(--nextui-content1)); color: hsl(var(--nextui-foreground)); }
 .dark .config-page-body [data-cup-card] { background: #202e28; color: #e1eae4; }
+
+.quick-start {
+    margin-bottom: 16px;
+    padding: 16px 18px;
+    background: var(--cup-brand-soft);
+    border: 1px solid var(--cup-border);
+    border-radius: 12px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.quick-start-heading,
+.quick-start-keys,
+.quick-start-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+}
+.quick-start-heading {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+}
+.quick-start-heading h2 {
+    font-weight: 600;
+    font-size: 1rem;
+}
+.quick-start button {
+    color: var(--cup-brand);
+    font-weight: 600;
+    padding: 5px;
+}
+.quick-start button:focus-visible {
+    outline: 2px solid var(--cup-brand);
+    outline-offset: 2px;
+}
+.quick-start button:disabled {
+    opacity: 0.6;
+}
+.quick-start-keys {
+    margin: 8px 0;
+}
+.quick-start-keys kbd {
+    border-radius: 5px;
+    border: 1px solid var(--cup-border);
+    padding: 2px 5px;
+    background: hsl(var(--nextui-background));
+    font-size: 12px;
+    white-space: nowrap;
+}
+.quick-start p {
+    color: var(--cup-text-soft);
+    font-size: 12px;
+}
+.quick-start-actions {
+    margin-top: 12px;
+    gap: 8px;
+}
+.quick-start-actions button {
+    padding: 7px 13px;
+    background: hsl(var(--nextui-background));
+}
+.quick-start-actions button:first-child {
+    background: #22634f;
+    color: white;
+}

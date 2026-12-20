@@ -105,6 +105,8 @@ pub fn reload_store() {
     };
     if let Err(e) = load_result {
         log::warn!("reload_store: failed to reload store: {e:?}");
+    } else {
+        crate::clipboard::sync_clipboard_monitor(app_handle);
     }
 }
 

@@ -47,6 +47,14 @@
             "he": "Hebrew"
         },
         "config": {
+            "quick_start": {
+                "title": "Select text and press the shortcut",
+                "unavailable": "Off or unavailable",
+                "google": "Google sends text to online services",
+                "custom": "Configured services may send text online",
+                "example": "Translate a sample",
+                "failed": "Try again or check shortcut settings."
+            },
             "general": {
                 "label": "General",
                 "title": "General Settings",

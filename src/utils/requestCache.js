@@ -1,8 +1,9 @@
-// Bounded, in-memory only. Failed requests are never cached; concurrent identical
-// requests with the same cancellation owner share one promise. No timers or persistent history are created here.
+// Completed results are shared by key until (but not including) completion + ttl.
+// In-flight misses share work only within a (key, signal) pair. Failed and aborted
+// work never populate the cache. Overflow runs untracked without displacing pending pairs.
 export function createRequestCache({ capacity = 32, ttl = 120_000, now = Date.now } = {}) {
     const values = new Map();
-    const pending = new Map();
+    const pending = new Set();
     return async (key, request, signal) => {
         if (key.length > 20_000) return request();
         const hit = values.get(key);
@@ -12,9 +13,13 @@ export function createRequestCache({ capacity = 32, ttl = 120_000, now = Date.no
             return hit.value;
         }
         values.delete(key);
-        const existing = pending.get(key);
-        if (existing && existing.signal === signal && !signal?.aborted) return existing.promise;
-        const promise = Promise.resolve()
+        // At most 32 pairs by default. Track each by identity so a different
+        // signal cannot overwrite or remove this owner's pending request.
+        for (const entry of pending) {
+            if (entry.key === key && entry.signal === signal && !signal?.aborted) return entry.promise;
+        }
+        const entry = { key, signal };
+        entry.promise = Promise.resolve()
             .then(request)
             .then((value) => {
                 if (signal?.aborted) throw new DOMException('Request expired', 'AbortError');
@@ -24,9 +29,8 @@ export function createRequestCache({ capacity = 32, ttl = 120_000, now = Date.no
                 }
                 return value;
             })
-            .finally(() => pending.get(key)?.promise === promise && pending.delete(key));
-        // Bound bookkeeping even under a burst of distinct queries.
-        if (pending.size < capacity || pending.has(key)) pending.set(key, { promise, signal });
-        return promise;
+            .finally(() => pending.delete(entry));
+        if (pending.size < capacity) pending.add(entry);
+        return entry.promise;
     };
 }

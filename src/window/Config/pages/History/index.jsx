@@ -34,6 +34,13 @@ import {
     whetherAvailableService,
 } from '../../../../utils/service_instance';
 
+function HistoryFlag({ language }) {
+    if (!Object.prototype.hasOwnProperty.call(LanguageFlag, language)) {
+        return <span className='inline-block w-[30px] text-center'>—</span>;
+    }
+    return <span className={`w-[30px] fi fi-${LanguageFlag[language]}`} />;
+}
+
 export default function History() {
     const [collectionServiceList] = useConfig('collection_service_list', []);
     const { isOpen, onOpen, onOpenChange } = useDisclosure();
@@ -297,10 +304,10 @@ export default function History() {
                                         <p className='history-preview'>{item.text}</p>
                                     </TableCell>
                                     <TableCell>
-                                        <span className={`w-[30px] fi fi-${LanguageFlag[item.source]}`} />
+                                        <HistoryFlag language={item.source} />
                                     </TableCell>
                                     <TableCell>
-                                        <span className={`w-[30px] fi fi-${LanguageFlag[item.target]}`} />
+                                        <HistoryFlag language={item.target} />
                                     </TableCell>
                                     <TableCell>
                                         <p className='history-preview'>{historyResult(item.result)}</p>

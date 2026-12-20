@@ -44,6 +44,14 @@
             "he": "希伯來語"
         },
         "config": {
+            "quick_start": {
+                "title": "選取文字，按快捷鍵翻譯",
+                "unavailable": "未啟用或衝突",
+                "google": "預設使用 Google，原文將傳送至線上服務",
+                "custom": "依目前服務設定翻譯，可能連線",
+                "example": "翻譯範例",
+                "failed": "操作失敗，請重試或檢查快捷鍵設定。"
+            },
             "general": {
                 "label": "一般設定",
                 "title": "一般設定",

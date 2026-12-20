@@ -266,6 +266,8 @@ pub async fn save_config_atomic(
         store
             .load()
             .map_err(|_| "Cannot refresh backend configuration")?;
+        drop(store);
+        crate::clipboard::sync_clipboard_monitor(&app_handle);
         Ok(())
     })
     .await

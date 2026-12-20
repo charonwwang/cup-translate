@@ -9,6 +9,7 @@ import { osType, appVersion } from '../../utils/env';
 import routes from './routes';
 import { useConfig } from '../../hooks';
 import './style.css';
+import './flags.css';
 // Resource managers are also opened directly from the service settings route.
 import './pages/Models/models.css';
 import './dialogs.css';
