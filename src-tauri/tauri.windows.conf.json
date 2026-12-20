@@ -32,7 +32,11 @@
                     "bannerPath": "../packaging/windows/wix-banner.bmp",
                     "dialogImagePath": "../packaging/windows/wix-dialog.bmp"
                 }
-            }
+            },
+            "resources": [
+                "resources/piper-notices/*",
+                "resources/multilingual-notices/*"
+            ]
         }
     }
 }

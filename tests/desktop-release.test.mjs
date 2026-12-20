@@ -38,6 +38,8 @@ const mainFiles = [
     'mac_arm64.dmg',
     'mac_x64.dmg',
     'windows_x64_setup.exe',
+    'windows_x64_compact_setup.exe',
+    'windows_x64_speech.zip',
     'windows_x86_setup.exe',
     'windows_arm64_setup.exe',
     'windows_x64.msi',
@@ -229,6 +231,11 @@ test('desktop publisher keeps installers and updater payloads in separate releas
                 assert.ok(uploaded.get(2).includes(name), `native installer must be downloadable: ${name}`);
                 assert.ok(checksums.includes(`  ${name}\n`), `native installer must have a checksum: ${name}`);
             }
+        }
+        for (const suffix of ['windows_x64_compact_setup.exe', 'windows_x64_speech.zip']) {
+            const name = 'cup-translate_3.0.11_' + suffix;
+            assert.ok(uploaded.get(2).includes(name));
+            assert.ok(checksums.includes('  ' + name + '\n'));
         }
         let requests = 0;
         await writeFile('release-assets/cup-translate_3.0.11_mac_x64.app.tar.gz', 'tampered');

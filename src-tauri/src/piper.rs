@@ -100,6 +100,16 @@ fn verify(dir: &Path, v: &Voice) -> Result<(), String> {
 }
 fn prepare_data(app: &tauri::AppHandle) -> Result<(), String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
+    #[cfg(feature = "compact-speech")]
+    let mut pack = if READY.get().is_none() {
+        Some(crate::speech_pack::open(
+            &app.path_resolver()
+                .app_cache_dir()
+                .ok_or("Cache directory unavailable")?,
+        )?)
+    } else {
+        None
+    };
     READY
         .get_or_init(|| {
             let base = app
@@ -107,8 +117,20 @@ fn prepare_data(app: &tauri::AppHandle) -> Result<(), String> {
                 .app_cache_dir()
                 .ok_or("Cache directory unavailable")?
                 .join("piper-espeak-0.2.0-full-cmn");
-            prepare_runtime(&base)?;
-            for (name, data) in ESPEAK_DATA {
+            prepare_runtime(
+                &base,
+                #[cfg(feature = "compact-speech")]
+                pack.as_mut().unwrap(),
+            )?;
+            for (name, embedded) in ESPEAK_DATA {
+                #[cfg(not(feature = "compact-speech"))]
+                let data = embedded;
+                #[cfg(feature = "compact-speech")]
+                debug_assert!(embedded.is_empty());
+                #[cfg(feature = "compact-speech")]
+                let content = crate::speech_pack::read(pack.as_mut().unwrap(), "espeak", name)?;
+                #[cfg(feature = "compact-speech")]
+                let data = &content.as_slice();
                 let file = base.join("espeak-ng-data").join(name);
                 if fs::read(&file).ok().as_deref() != Some(*data) {
                     fs::create_dir_all(file.parent().unwrap()).map_err(err)?;
@@ -120,11 +142,22 @@ fn prepare_data(app: &tauri::AppHandle) -> Result<(), String> {
         })
         .clone()
 }
-fn prepare_runtime(base: &Path) -> Result<(), String> {
+fn prepare_runtime(
+    base: &Path,
+    #[cfg(feature = "compact-speech")] pack: &mut crate::speech_pack::Archive,
+) -> Result<(), String> {
     let base = base.join("onnxruntime-1.24.2");
     fs::create_dir_all(&base).map_err(err)?;
     let mut library = None;
-    for (name, data) in ORT_LIBS {
+    for (name, embedded) in ORT_LIBS {
+        #[cfg(not(feature = "compact-speech"))]
+        let data = embedded;
+        #[cfg(feature = "compact-speech")]
+        debug_assert!(embedded.is_empty());
+        #[cfg(feature = "compact-speech")]
+        let content = crate::speech_pack::read(pack, "piper", name)?;
+        #[cfg(feature = "compact-speech")]
+        let data = &content.as_slice();
         let file = base.join(name);
         if fs::read(&file).ok().as_deref() != Some(*data) {
             fs::write(&file, data).map_err(err)?;
@@ -341,6 +374,12 @@ pub async fn piper_download(
     if !platform_supported() {
         return Err("Piper requires macOS 14 or newer".into());
     }
+    #[cfg(feature = "compact-speech")]
+    crate::speech_pack::open(
+        &app.path_resolver()
+            .app_cache_dir()
+            .ok_or("Cache unavailable")?,
+    )?;
     let v = voice(&id)?;
     let root = root(&app)?;
     let total = v
@@ -593,12 +632,25 @@ mod tests {
     fn real_piper_voices_produce_wave_without_external_runtime() {
         let root = PathBuf::from(std::env::var("CUP_PIPER_MODEL_DIR").expect("voice root"));
         let data = std::env::temp_dir().join(format!("cup-piper-real-data-{}", std::process::id()));
-        for (name, bytes) in ESPEAK_DATA {
+        #[cfg(feature = "compact-speech")]
+        let mut pack = crate::speech_pack::test_archive();
+        for (name, embedded) in ESPEAK_DATA {
+            #[cfg(not(feature = "compact-speech"))]
+            let bytes = embedded;
+            #[cfg(feature = "compact-speech")]
+            debug_assert!(embedded.is_empty());
+            #[cfg(feature = "compact-speech")]
+            let bytes = crate::speech_pack::read(&mut pack, "espeak", name).unwrap();
             let path = data.join("espeak-ng-data").join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, bytes).unwrap();
         }
-        prepare_runtime(&data).unwrap();
+        prepare_runtime(
+            &data,
+            #[cfg(feature = "compact-speech")]
+            &mut pack,
+        )
+        .unwrap();
         std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &data);
         let mut count = 0;
         for v in catalog() {
@@ -662,15 +714,20 @@ mod tests {
     }
     #[test]
     fn bundled_phonemizer_has_full_mandarin_dictionary() {
-        assert!(
-            ESPEAK_DATA
-                .iter()
-                .find(|(name, _)| *name == "cmn_dict")
-                .unwrap()
-                .1
-                .len()
-                > 1_000_000
-        );
+        let (name, embedded) = ESPEAK_DATA
+            .iter()
+            .find(|(name, _)| *name == "cmn_dict")
+            .unwrap();
+        #[cfg(not(feature = "compact-speech"))]
+        let bytes = embedded;
+        #[cfg(feature = "compact-speech")]
+        debug_assert!(embedded.is_empty());
+        #[cfg(feature = "compact-speech")]
+        let bytes =
+            crate::speech_pack::read(&mut crate::speech_pack::test_archive(), "espeak", name)
+                .unwrap();
+        assert_eq!(*name, "cmn_dict");
+        assert!(bytes.len() > 1_000_000);
     }
     #[test]
     fn pinned_assets_and_model_cards_are_complete() {

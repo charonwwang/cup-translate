@@ -1,3 +1,4 @@
+import SpeechComponent from './SpeechComponent';
 import { useLocation } from 'react-router-dom';
 import QwenSpeech from './QwenSpeech';
 import SpeechModels from './SpeechModels';
@@ -262,6 +263,7 @@ export default function Models() {
         });
     return (
         <div className='models-page models-prototype-page'>
+            <SpeechComponent privacy={privacy} />
             <ServicesHome
                 services={services}
                 status={status}

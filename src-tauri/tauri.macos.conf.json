@@ -6,7 +6,10 @@
         },
         "bundle": {
             "resources": [
-                "resources/*"
+                "resources/ocr-aarch64-apple-darwin",
+                "resources/ocr-x86_64-apple-darwin",
+                "resources/piper-notices/*",
+                "resources/multilingual-notices/*"
             ],
             "icon": [
                 "icons_mac/32x32.png",

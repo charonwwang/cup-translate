@@ -3,8 +3,8 @@
   "family": "kokoro",
   "name": "Kokoro v1.0 \u00b7 82M \u00b7 INT8",
   "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
-  "archiveBytes": 132303094,
-  "archiveSha256": "4c3052abaa60943a341f193888cf6abd68787dae6ab8ae5c925a706caa247e4e",
+  "archiveBytes": 132353410,
+  "archiveSha256": "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653",
   "files": [
     {
       "name": "tokens.txt",
@@ -1883,8 +1883,8 @@
     },
     {
       "name": "model.int8.onnx",
-      "bytes": 114203756,
-      "sha256": "4b86207ef680e394d8343bee22dfc4c512e5c707c6d9578e3f35ab09bffd6b36"
+      "bytes": 114202993,
+      "sha256": "75635ea3b85a32d00094dcdd61a258aba87c160f7c264c304a7b3ae9d734195e"
     },
     {
       "name": "LICENSE",

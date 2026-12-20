@@ -116,6 +116,10 @@ jobs:
             - name: Test native Windows build
               if: matrix.target == 'x86_64-pc-windows-msvc'
               run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target '${{ matrix.target }}'
+            - name: Test compact speech and enforce x64 size budget
+              if: matrix.target == 'x86_64-pc-windows-msvc'
+              shell: pwsh
+              run: ./packaging/build-compact.ps1
             - uses: actions/upload-artifact@v4
               if: "!startsWith(github.ref_name, 'codex/')"
               with:

@@ -1480,7 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "cup-translate"
-version = "3.0.16"
+version = "3.0.17"
 dependencies = [
  "accessibility-ng",
  "arboard",

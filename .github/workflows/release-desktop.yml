@@ -248,6 +248,10 @@ jobs:
                       $msi = Get-ChildItem -Path "$bundle/msi" -Filter '*.msi' | Select-Object -First 1
                       Copy-Item $msi.FullName "release-assets/cup-translate_${version}_windows_${{ matrix.arch }}.msi"
                   }
+            - name: Build and test optional Windows x64 compact installer and speech archive
+              if: matrix.arch == 'x64'
+              shell: pwsh
+              run: ./packaging/build-compact.ps1
             - uses: actions/upload-artifact@v4
               with:
                   name: windows-release-${{ matrix.arch }}

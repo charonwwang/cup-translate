@@ -88,12 +88,26 @@ fn hash_file(path: &Path) -> Result<String, String> {
     }
     Ok(format!("{:x}", h.finalize()))
 }
+// The upstream release replaced only model.int8.onnx. Keep the exact
+// previously installed model usable offline. New downloads and unpack()
+// still require the current archive and every current file digest.
+fn installed_digest(file: &File, size: u64) -> Option<&str> {
+    if size == file.bytes {
+        return Some(&file.sha256);
+    }
+    if file.name == "model.int8.onnx" && size == 114_203_756 {
+        return Some("4b86207ef680e394d8343bee22dfc4c512e5c707c6d9578e3f35ab09bffd6b36");
+    }
+    None
+}
 fn verify(dir: &Path) -> bool {
     manifest().files.iter().all(|f| {
-        fs::symlink_metadata(dir.join(&f.name))
+        let path = dir.join(&f.name);
+        fs::symlink_metadata(&path)
             .ok()
-            .is_some_and(|m| m.file_type().is_file() && m.len() == f.bytes)
-            && hash_file(&dir.join(&f.name)).ok().as_deref() == Some(&f.sha256)
+            .filter(|m| m.file_type().is_file())
+            .and_then(|m| installed_digest(f, m.len()))
+            .is_some_and(|digest| hash_file(&path).ok().as_deref() == Some(digest))
     })
 }
 fn ready(dir: &Path) -> bool {
@@ -104,7 +118,7 @@ fn ready(dir: &Path) -> bool {
         .iter()
         .map(|f| {
             let m = fs::symlink_metadata(dir.join(&f.name)).ok()?;
-            if !m.file_type().is_file() || m.len() != f.bytes {
+            if !m.file_type().is_file() || installed_digest(f, m.len()).is_none() {
                 return None;
             }
             Some((m.len(), m.modified().ok()))
@@ -175,6 +189,12 @@ struct Runtime {
 }
 fn runtime(cache: &Path) -> Result<&'static Runtime, String> {
     static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
+    #[cfg(feature = "compact-speech")]
+    let mut pack = if RUNTIME.get().is_none() {
+        Some(crate::speech_pack::open(cache)?)
+    } else {
+        None
+    };
     RUNTIME
         .get_or_init(|| {
             if KOKORO_LIBS.is_empty() {
@@ -183,7 +203,15 @@ fn runtime(cache: &Path) -> Result<&'static Runtime, String> {
             let base = cache.join("sherpa-onnx-1.13.8");
             fs::create_dir_all(&base).map_err(err)?;
             let mut api = None;
-            for (name, bytes) in KOKORO_LIBS {
+            for (name, embedded) in KOKORO_LIBS {
+                #[cfg(not(feature = "compact-speech"))]
+                let bytes = embedded;
+                #[cfg(feature = "compact-speech")]
+                debug_assert!(embedded.is_empty());
+                #[cfg(feature = "compact-speech")]
+                let content = crate::speech_pack::read(pack.as_mut().unwrap(), "kokoro", name)?;
+                #[cfg(feature = "compact-speech")]
+                let bytes = &content.as_slice();
                 let path = base.join(name);
                 if fs::read(&path).ok().as_deref() != Some(*bytes) {
                     fs::write(&path, bytes).map_err(err)?;
@@ -417,6 +445,12 @@ pub async fn kokoro_download(app: tauri::AppHandle, accepted: bool) -> Result<()
     if !accepted {
         return Err("Review the Kokoro Apache-2.0 license before downloading".into());
     }
+    #[cfg(feature = "compact-speech")]
+    crate::speech_pack::open(
+        &app.path_resolver()
+            .app_cache_dir()
+            .ok_or("Cache unavailable")?,
+    )?;
     if KOKORO_LIBS.is_empty() {
         return Err("Kokoro unavailable on this platform".into());
     }
@@ -645,6 +679,34 @@ mod tests {
         assert_eq!(selected_voice("fr", None).unwrap().sid, 30);
     }
     #[test]
+    fn installed_kokoro_weights_match_only_the_two_pinned_revisions() {
+        let m = manifest();
+        assert_eq!(m.archive_bytes, 132_353_410);
+        assert_eq!(
+            m.archive_sha256,
+            "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653"
+        );
+        let model = m
+            .files
+            .iter()
+            .find(|f| f.name == "model.int8.onnx")
+            .unwrap();
+        assert_eq!(
+            installed_digest(model, 114_202_993),
+            Some("75635ea3b85a32d00094dcdd61a258aba87c160f7c264c304a7b3ae9d734195e")
+        );
+        assert_eq!(
+            installed_digest(model, 114_203_756),
+            Some("4b86207ef680e394d8343bee22dfc4c512e5c707c6d9578e3f35ab09bffd6b36")
+        );
+        assert_eq!(installed_digest(model, 114_203_755), None);
+        assert!(m
+            .files
+            .iter()
+            .filter(|f| f.name != model.name)
+            .all(|f| installed_digest(f, 114_203_756).is_none()));
+    }
+    #[test]
     fn manifest_is_pinned_and_paths_are_relative() {
         let m = manifest();
         assert!(m.archive_bytes > 100_000_000);
@@ -697,6 +759,8 @@ mod tests {
         let dir = PathBuf::from(std::env::var("CUP_KOKORO_MODEL_DIR").unwrap());
         assert!(verify(&dir));
         let cache = std::env::temp_dir().join("cup-kokoro-runtime-test");
+        #[cfg(feature = "compact-speech")]
+        crate::speech_pack::install_test_fixture(&cache);
         for lang in ["zh", "en", "fr", "es", "it", "pt", "hi"] {
             let v = selected_voice(lang, None).unwrap();
             let start = std::time::Instant::now();

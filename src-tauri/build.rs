@@ -1,24 +1,28 @@
+mod speech_bundle;
+use speech_bundle::SpeechBundle;
 #[path = "src/build_paths.rs"]
 mod build_paths;
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(updater)");
     let target = std::env::var("TARGET").unwrap();
+    let mut bundle = SpeechBundle::new(&target);
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("resources/piper-runtime.json")).unwrap();
     if let Some(asset) = manifest.get(&target) {
-        embed_piper_data();
-        embed_onnx_runtime(asset);
+        embed_piper_data(&mut bundle);
+        embed_onnx_runtime(asset, &mut bundle);
     }
-    embed_sherpa_runtime();
+    embed_sherpa_runtime(&mut bundle);
+    bundle.finish();
     tauri_build::build()
 }
 
 // The phonemizer is statically linked; embed its compiled dictionaries as well,
 // so packaged speech never depends on the build machine or an installed Python.
-fn embed_piper_data() {
+fn embed_piper_data(bundle: &mut SpeechBundle) {
     use std::{fs, path::Path};
-    fn walk(root: &Path, dir: &Path, output: &mut String) {
+    fn walk(root: &Path, dir: &Path, output: &mut String, bundle: &mut SpeechBundle) {
         let mut entries: Vec<_> = fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().path())
@@ -26,7 +30,7 @@ fn embed_piper_data() {
         entries.sort();
         for path in entries {
             if path.is_dir() {
-                walk(root, &path, output);
+                walk(root, &path, output, bundle);
             } else {
                 let relative = path
                     .strip_prefix(root)
@@ -34,11 +38,7 @@ fn embed_piper_data() {
                     .to_str()
                     .unwrap()
                     .replace('\\', "/");
-                output.push_str(&format!(
-                    "({:?}, include_bytes!({:?})),\n",
-                    relative,
-                    path.to_str().unwrap()
-                ));
+                bundle.add(output, "espeak", &relative, &path);
             }
         }
     }
@@ -92,12 +92,12 @@ fn embed_piper_data() {
         "Mandarin dictionary incomplete"
     );
     let mut code = String::from("const ESPEAK_DATA: &[(&str, &[u8])] = &[\n");
-    walk(&compiled, &compiled, &mut code);
+    walk(&compiled, &compiled, &mut code, bundle);
     code.push_str("];\n");
     fs::write(out.join("piper_data.rs"), code).unwrap();
 }
 
-fn embed_onnx_runtime(asset: &serde_json::Value) {
+fn embed_onnx_runtime(asset: &serde_json::Value, bundle: &mut SpeechBundle) {
     use sha2::{Digest, Sha256};
     use std::{fs, io::Read, path::PathBuf};
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
@@ -125,7 +125,7 @@ fn embed_onnx_runtime(asset: &serde_json::Value) {
         }
     };
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-    let mut code = String::from("const ORT_LIBS: &[(&str, &[u8])] = &[\n");
+    let mut code = String::from("pub(crate) const ORT_LIBS: &[(&str, &[u8])] = &[\n");
     let mut count = 0;
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).unwrap();
@@ -142,7 +142,7 @@ fn embed_onnx_runtime(asset: &serde_json::Value) {
         let mut data = Vec::new();
         file.read_to_end(&mut data).unwrap();
         fs::write(&path, data).unwrap();
-        code.push_str(&format!("({:?}, include_bytes!({:?})),\n", name, path));
+        bundle.add(&mut code, "piper", &name, &path);
         count += 1;
     }
     assert!(count > 0, "ONNX Runtime shared library missing");
@@ -150,13 +150,13 @@ fn embed_onnx_runtime(asset: &serde_json::Value) {
     fs::write(out.join("piper_runtime.rs"), code).unwrap();
 }
 
-fn embed_sherpa_runtime() {
+fn embed_sherpa_runtime(bundle: &mut SpeechBundle) {
     use sha2::{Digest, Sha256};
     use std::{fs, io::Read, path::PathBuf};
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("resources/sherpa-runtime.json")).unwrap();
-    let mut code = String::from("const KOKORO_LIBS: &[(&str, &[u8])] = &[\n");
+    let mut code = String::from("pub(crate) const KOKORO_LIBS: &[(&str, &[u8])] = &[\n");
     if let Some(asset) = manifest.get(std::env::var("TARGET").unwrap()) {
         let path = out.join("sherpa-onnx-1.13.8.tar.bz2");
         let expected = asset["sha256"].as_str().unwrap();
@@ -238,7 +238,7 @@ fn embed_sherpa_runtime() {
         for (name, data) in libraries {
             let file = out.join(format!("sherpa-{name}"));
             fs::write(&file, data).unwrap();
-            code.push_str(&format!("({:?},include_bytes!({:?})),\n", name, file));
+            bundle.add(&mut code, "kokoro", &name, &file);
         }
         assert!(count >= 2, "Sherpa C API or ONNX Runtime missing");
     }

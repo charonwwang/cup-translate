@@ -1,6 +1,6 @@
 [package]
 name = "cup-translate"
-version = "3.0.16"
+version = "3.0.17"
 description = "cup-translate - lightweight selection translation (community fork of pot-desktop)"
 authors = ["charonwwang", "pot-app (upstream)"]
 license = "GPL-3.0-only"
@@ -81,7 +81,13 @@ x11-clipboard = "0.9.3"
 #openssl
 wry = { version = "=0.24.12", optional = true, default-features = false }
 
+# Keep dependencies at their native optimization levels, including local inference.
+[profile.release.package.cup-translate]
+opt-level = "s"
+codegen-units = 1
+
 [features]
+compact-speech = []
 # `default` 里带上 updater：§2.1 规定的构建命令是
 # `cargo build --release --features custom-protocol`，只带 custom-protocol。
 # 若把 updater 只定义成可选 feature 而不放进 default，

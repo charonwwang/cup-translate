@@ -49,7 +49,22 @@ mod qwen_tts;
 mod screenshot;
 mod selection;
 mod server;
+#[cfg(feature = "compact-speech")]
+mod speech_pack;
 mod system_ocr;
+#[cfg(not(feature = "compact-speech"))]
+mod speech_pack {
+    #[tauri::command]
+    pub fn speech_component_status() -> serde_json::Value {
+        serde_json::json!({"compact":false})
+    }
+    #[tauri::command]
+    pub fn speech_component_change() -> Result<(), String> {
+        Err("Speech components are managed by this installer".into())
+    }
+    #[tauri::command]
+    pub fn speech_component_cancel() {}
+}
 mod tray;
 mod tts;
 mod updater;
@@ -72,6 +87,7 @@ use piper::*;
 use qwen_tts::*;
 use screenshot::screenshot;
 use server::*;
+use speech_pack::*;
 use std::sync::Mutex;
 use system_ocr::*;
 use tauri::api::notification::Notification;
@@ -286,6 +302,9 @@ fn main() {
             kokoro_uninstall,
             kokoro_speak,
             kokoro_preview,
+            speech_component_status,
+            speech_component_change,
+            speech_component_cancel,
             piper_catalog,
             piper_download,
             piper_cancel,

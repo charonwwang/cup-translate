@@ -413,3 +413,23 @@ test('the retired fixed-runtime manifest generator and endpoint are no longer re
     const workflow = await readFile('.github/workflows/package.yml', 'utf8');
     assert.doesNotMatch(workflow, /update-fix-runtime|updater:fixRuntime/);
 });
+
+test('desktop payloads retain notices and omit unrelated runtime input files', async () => {
+    for (const platform of ['windows', 'linux', 'macos']) {
+        const cfg = JSON.parse(await readFile('src-tauri/tauri.' + platform + '.conf.json', 'utf8'));
+        const files = cfg.tauri.bundle.resources;
+        assert.ok(files.includes('resources/piper-notices/*'));
+        assert.ok(files.includes('resources/multilingual-notices/*'));
+        assert.ok(!files.includes('resources/*'));
+        assert.equal(files.filter((name) => name.startsWith('resources/ocr-')).length, platform === 'macos' ? 2 : 0);
+    }
+});
+test('compact Windows speech is opt-in and excluded from automatic updates', async () => {
+    const cargo = await readFile('src-tauri/Cargo.toml', 'utf8');
+    assert.match(cargo, /^compact-speech = \[\]$/m);
+    assert.match(cargo, /^default = \["updater"\]$/m);
+    const release = await readFile('.github/workflows/release-desktop.yml', 'utf8');
+    assert.ok(release.includes('build-compact.ps1'));
+    assert.ok(release.indexOf('build-compact.ps1') > release.indexOf('Normalize Windows asset names'));
+    assert.doesNotMatch(await readFile('updater/release-manifest.mjs', 'utf8'), /compact/);
+});

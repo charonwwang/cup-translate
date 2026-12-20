@@ -3,6 +3,12 @@
         "systemTray": {
             "iconPath": "icons/icon.ico",
             "iconAsTemplate": true
+        },
+        "bundle": {
+            "resources": [
+                "resources/piper-notices/*",
+                "resources/multilingual-notices/*"
+            ]
         }
     }
 }

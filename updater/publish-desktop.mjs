@@ -12,6 +12,8 @@ function releaseAssets(version) {
             'mac_arm64.dmg',
             'mac_x64.dmg',
             'windows_x64_setup.exe',
+            'windows_x64_compact_setup.exe',
+            'windows_x64_speech.zip',
             'windows_x86_setup.exe',
             'windows_arm64_setup.exe',
             'windows_x64.msi',
@@ -113,7 +115,9 @@ export async function publishDesktop({ env = process.env, fetch = globalThis.fet
     for (const tag of [mainTag, updaterTag]) {
         const existing = await fetchRelease(tag);
         if (existing && !existing.draft)
-            throw new Error(`Release ${tag} is already published. Use a new version; released artifacts are immutable.`);
+            throw new Error(
+                `Release ${tag} is already published. Use a new version; released artifacts are immutable.`
+            );
     }
 
     async function ensureDraft(tag, name, body, prerelease) {
@@ -188,7 +192,7 @@ export async function publishDesktop({ env = process.env, fetch = globalThis.fet
     if (!readable)
         throw new Error('Published manifest is not yet publicly readable. Check the release before retrying.');
     console.log(
-        `Published v${version}: ${assets.main.length - 1} installers in the main release; updater payloads in ${updaterTag}; source and manifests included.`
+        `Published v${version}: ${assets.main.length - 2} installers and an optional speech component in the main release; updater payloads in ${updaterTag}; source and manifests included.`
     );
 }
 
