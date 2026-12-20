@@ -29,10 +29,11 @@ function pronunciationFor(text, from, to) {
     return pronunciationCache.get(`${from}|${to}|${text}`) || '';
 }
 
-async function tryTranslate(customUrl, text, from, to) {
+async function tryTranslate(customUrl, text, from, to, signal) {
     return await fetch(`${customUrl}/translate_a/single?dt=at&dt=bd&dt=ex&dt=ld&dt=md&dt=qca&dt=rw&dt=rm&dt=ss&dt=t`, {
         method: 'GET',
         timeout: 6,
+        signal,
         headers: {
             'content-type': 'application/json',
             'User-Agent': BROWSER_UA,
@@ -151,7 +152,7 @@ async function requestTranslation(text, from, to, options = {}) {
         // 仅当后面还有重试时才退避等待
         const willRetry = attempt < MAX_ATTEMPTS - 1;
         try {
-            res = await tryTranslate(url, text, from, to);
+            res = await tryTranslate(url, text, from, to, options.signal);
             assertActive(options.signal);
             if (res.ok) break;
             lastErr = `HTTP ${res.status}`;
@@ -268,7 +269,7 @@ export async function supplement(result, from, to, options = {}) {
                 async () => {
                     const response = await fetch(
                         `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(result.sourceText.toLowerCase())}`,
-                        { method: 'GET', timeout: 4 }
+                        { method: 'GET', timeout: 4, signal: options.signal }
                     );
                     if (!response.ok) throw new Error('Dictionary unavailable');
                     return parseEnglishDictionary(response.data);
@@ -317,5 +318,4 @@ export async function supplement(result, from, to, options = {}) {
 
 translate.pronunciationFor = pronunciationFor;
 
-export * from './Config';
 export * from './info';

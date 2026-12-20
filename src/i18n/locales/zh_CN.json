@@ -706,6 +706,8 @@
             "qwen_intro": "一个模型支持十种语言与九种音色。应用自动安装依赖、启动推理，离线朗读。",
             "local_service": "应用管理 · 本地离线",
             "speech_fallback_hint": "优先使用翻译服务自带朗读；以下选择用于无朗读的服务",
+            "dictionary_on_demand": "仅在点击时补充词典和例句（Free Dictionary 和 Google）",
+            "load_details": "补充词典和例句 · Free Dictionary 和 Google",
             "dictionary_source_note": "音标与补充例句来自 Free Dictionary；例句译文来自 Google。",
             "save_and_close": "保存并关闭",
             "wizard_back_check": "上一步：检查",

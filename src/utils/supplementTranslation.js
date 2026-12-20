@@ -21,3 +21,12 @@ export async function supplementTranslation(provider, result, from, to, options,
         options.signal?.removeEventListener('abort', abort);
     }
 }
+
+export function detailsOnce(signal, start) {
+    let requested = false;
+    return () => {
+        if (requested || signal.aborted) return;
+        requested = true;
+        return start();
+    };
+}

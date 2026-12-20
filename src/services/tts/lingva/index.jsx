@@ -26,5 +26,4 @@ export async function tts(text, lang, options = {}) {
     return audio;
 }
 
-export * from './Config';
 export * from './info';

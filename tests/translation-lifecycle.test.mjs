@@ -34,6 +34,7 @@ test('eligibility refresh preserves mounted cards while the local status query i
     const environment = {
         useEffect: (fn) => fn(),
         setEligible: (value) => updates.push(value),
+        readyPrefix: (await import('../src/window/Translate/startup.js')).readyPrefix,
         setCheckingServices() {},
         serviceInstanceConfigMap: { local_mt: {} },
         pluginList: { translate: {} },

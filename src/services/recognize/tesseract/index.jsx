@@ -17,5 +17,4 @@ export async function recognize(base64, language) {
     }
 }
 
-export * from './Config';
 export * from './info';

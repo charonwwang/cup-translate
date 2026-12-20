@@ -3,7 +3,6 @@ import SpeechPreference from '../../../../components/SpeechPreference';
 import { resolveSpeechService } from '../../../../utils/speechService';
 import { invalidateRequests } from '../../../../utils/requestRuntime';
 import { useSpeech } from '../../../../hooks/useSpeech';
-import { BaseDirectory, readTextFile } from '@tauri-apps/api/fs';
 import React, { useEffect, useRef, useState } from 'react';
 import { LuSquare, LuLoader2, LuVolume2, LuCopy, LuWrapText, LuLanguages } from 'react-icons/lu';
 import { appWindow } from '@tauri-apps/api/window';
@@ -43,7 +42,6 @@ export default function SourceArea(props) {
     const [ttsServiceList] = useConfig('tts_service_list', ['google_tts']);
     const [hideWindow] = useConfig('translate_hide_window', false);
     const [hideSource] = useConfig('hide_source', false);
-    const [ttsPluginInfo, setTtsPluginInfo] = useState();
     const [windowType, setWindowType] = useState('selection');
     const lastMessage = useRef(0);
     const [previewId, setPreviewId] = useState(null);
@@ -141,7 +139,12 @@ export default function SourceArea(props) {
             if (!current()) return;
             const serviceInstanceKey = recognizeServiceList[0];
             if (getServiceSouceType(serviceInstanceKey) === ServiceSourceType.PLUGIN) {
-                if (recognizeLanguage in pluginList['recognize'][getServiceName(serviceInstanceKey)].language) {
+                const pluginName = getServiceName(serviceInstanceKey);
+                const metadata =
+                    pluginList.recognize[pluginName] ??
+                    (await invoke('plugin_info', { pluginType: 'recognize', pluginName }).catch(() => null));
+                if (!current()) return;
+                if (metadata?.language && recognizeLanguage in metadata.language) {
                     const pluginConfig = serviceInstanceConfigMap[serviceInstanceKey];
 
                     let func, utils;
@@ -152,14 +155,10 @@ export default function SourceArea(props) {
                         return;
                     }
                     if (!current()) return;
-                    func(
-                        base64,
-                        pluginList['recognize'][getServiceName(serviceInstanceKey)].language[recognizeLanguage],
-                        {
-                            config: pluginConfig,
-                            utils,
-                        }
-                    ).then(
+                    func(base64, metadata.language[recognizeLanguage], {
+                        config: pluginConfig,
+                        utils,
+                    }).then(
                         (v) => {
                             if (!current()) return;
                             let newText = v.trim();
@@ -305,6 +304,9 @@ export default function SourceArea(props) {
             setDetectLanguage(speechLanguage);
         }
         if (getServiceSouceType(instanceKey) === ServiceSourceType.PLUGIN) {
+            const pluginName = getServiceName(instanceKey);
+            const ttsPluginInfo =
+                pluginList.tts[pluginName] ?? (await invoke('plugin_info', { pluginType: 'tts', pluginName }));
             if (!(speechLanguage in ttsPluginInfo.language)) {
                 throw new Error(t('common.language_not_supported'));
             }
@@ -330,25 +332,6 @@ export default function SourceArea(props) {
             return data;
         }
     };
-
-    useEffect(() => {
-        if (ttsServiceList?.length > 0 && getServiceSouceType(ttsServiceList[0]) === ServiceSourceType.PLUGIN) {
-            readTextFile(`plugins/tts/${getServiceName(ttsServiceList[0])}/info.json`, {
-                dir: BaseDirectory.AppConfig,
-            }).then(
-                (infoStr) => {
-                    try {
-                        setTtsPluginInfo(JSON.parse(infoStr));
-                    } catch (e) {
-                        console.error('[plugin] broken tts plugin info.json:', e);
-                    }
-                },
-                (e) => {
-                    console.error('[plugin] failed to read tts plugin info.json:', e);
-                }
-            );
-        }
-    }, [ttsServiceList]);
 
     const ready =
         deleteNewline !== null &&

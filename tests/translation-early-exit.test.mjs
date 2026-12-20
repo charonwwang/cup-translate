@@ -1,3 +1,4 @@
+import { detailsOnce } from '../src/utils/supplementTranslation.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -5,17 +6,17 @@ import test from 'node:test';
 // Exercise the actual dispatch closure with controlled plugin / model IPC and deadlines.
 const source = await readFile('src/window/Translate/components/TargetArea/index.jsx', 'utf8');
 const start = source.indexOf('function invokeOnce(');
-const end = source.indexOf('// refresh tts config', start);
+const end = source.indexOf('// handle tts speak', start);
 assert.ok(start >= 0 && end > start);
 
-function fixture(service, { configured = true, supported = true, load } = {}) {
+function fixture(service, { configured = true, supported = true, load, onDemand = false, response = 'bonjour' } = {}) {
     const timers = new Set();
     const ui = { error: '', skipped: false, loading: false, results: [] };
     const calls = [];
     const language = supported ? { en: 'en', fr: 'fr' } : { en: 'en' };
     const dispatch = async (text) => {
         calls.push(text);
-        return 'bonjour';
+        return response;
     };
     let id = 0;
     const env = {
@@ -48,7 +49,7 @@ function fixture(service, { configured = true, supported = true, load } = {}) {
         autoCopy: 'disable',
         clipboardMonitor: false,
         currentTranslateServiceInstanceKey: service,
-        serviceInstanceConfigMap: { [service]: {} },
+        serviceInstanceConfigMap: { [service]: { dictionary_on_demand: onDemand } },
         getServiceName: (key) => key,
         whetherPluginService: () => service === 'plugin',
         isServiceConfigured: () => configured,
@@ -59,8 +60,20 @@ function fixture(service, { configured = true, supported = true, load } = {}) {
             await load();
             return [dispatch, {}];
         },
-        builtinServices: { [service]: { Language: language, translate: dispatch } },
-        supplementTranslation() {},
+        builtinServices: {
+            [service]: {
+                Language: language,
+                translate: dispatch,
+                supplement: service === 'google' ? dispatch : undefined,
+            },
+        },
+        detailsOnce,
+        setDetailsAction(fn) {
+            if (fn) ui.trigger = fn();
+        },
+        supplementTranslation() {
+            calls.push('details');
+        },
     };
     const run = new Function(...Object.keys(env), `${source.slice(start, end)};return translate;`)(
         ...Object.values(env)
@@ -129,4 +142,23 @@ test('live local translation still runs after a transient status check error', a
     assert.deepEqual(f.calls, ['hello']);
     assert.deepEqual(f.ui.results, ['bonjour']);
     assert.equal(f.timers.size, 0);
+});
+
+test('Google details are automatic by default and optional per instance', async () => {
+    const response = { sourceText: 'hello', sourceLanguage: 'en', sentence: [] };
+    for (const onDemand of [true, false]) {
+        const f = fixture('google', { onDemand, response });
+        await f.run();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(f.calls, onDemand ? ['hello'] : ['hello', 'details']);
+        if (onDemand) {
+            const stale = f.ui.trigger;
+            await f.run();
+            await new Promise((resolve) => setImmediate(resolve));
+            stale();
+            f.ui.trigger();
+            f.ui.trigger();
+            assert.deepEqual(f.calls, ['hello', 'hello', 'details']);
+        }
+    }
 });

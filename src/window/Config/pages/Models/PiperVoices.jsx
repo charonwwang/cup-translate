@@ -47,12 +47,34 @@ export default function PiperVoices({ open, onClose, onChange }) {
             }
         };
         load();
-        const timer = setInterval(load, 1500);
+
         return () => {
             live = false;
-            clearInterval(timer);
         };
     }, [open]);
+    const tracking = catalog.some(({ task }) => piperTaskActive(task));
+    useEffect(() => {
+        if (!open || !tracking) return;
+        let live = true;
+        const refreshProgress = async () => {
+            try {
+                const value = await invoke('piper_catalog');
+                if (live) {
+                    setCatalog(value.voices || []);
+                    onChange(value);
+                }
+            } catch {
+                // Preserve the last progress on transient IPC failure.
+            } finally {
+                if (live) timer = setTimeout(refreshProgress, 1500);
+            }
+        };
+        let timer = setTimeout(refreshProgress, 1500);
+        return () => {
+            live = false;
+            clearTimeout(timer);
+        };
+    }, [open, tracking]);
     const run = async (id, action) => {
         setError('');
         setBusy(id);

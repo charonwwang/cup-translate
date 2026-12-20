@@ -1,3 +1,5 @@
+#[path = "clipboard_events.rs"]
+mod clipboard_events;
 use crate::clipboard_session::ClipboardSession;
 use crate::window::monitored_clipboard_translate;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +68,9 @@ pub fn start_clipboard_monitor(app_handle: tauri::AppHandle) {
         // 当成一次新复制去翻译（此前 pre_text 初始化为 ""，导致一开开关就弹窗
         // 翻译剪贴板里的旧文本）。第一次成功读取只用来建立基线。
         let mut previous = None;
+        let mut events = clipboard_events::ClipboardEvents::new();
+        let mut read = true;
+        let mut baseline = None;
         loop {
             let handle = app_handle.app_handle();
             let state = handle.state::<ClipboardMonitorEnableWrapper>();
@@ -77,17 +82,26 @@ pub fn start_clipboard_monitor(app_handle: tauri::AppHandle) {
                     return;
                 }
             };
-            if let Ok(Some(text)) = app_handle.clipboard_manager().read_text() {
-                let changed = state
-                    .0
-                    .lock()
-                    .ok()
-                    .and_then(|session| session.changed(started, &mut previous, text));
-                if let Some(text) = changed {
-                    monitored_clipboard_translate(text);
+            if read || baseline != Some(started) {
+                read = false;
+                if let Ok(value) = app_handle.clipboard_manager().read_text() {
+                    let text = value.unwrap_or_default();
+                    baseline = Some(started);
+                    let changed = state
+                        .0
+                        .lock()
+                        .ok()
+                        .and_then(|session| session.changed(started, &mut previous, text));
+                    if let Some(text) = changed.filter(|text| !text.is_empty()) {
+                        monitored_clipboard_translate(text);
+                    }
+                } else {
+                    // The writer can still hold the clipboard when the notification arrives.
+                    // Retry on timeout until we obtain a baseline or the session ends.
+                    read = true;
                 }
             }
-            std::thread::sleep(std::time::Duration::from_millis(500));
+            read |= events.wait();
         }
     });
 }

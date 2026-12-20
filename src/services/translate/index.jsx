@@ -1,23 +1,139 @@
+import { lazyService } from '../lazyService';
 import { guardService } from '../../utils/requestRuntime';
-import * as _deepl from './deepl';
-import * as _yandex from './yandex';
-import * as _openai from './openai';
-import * as _google from './google';
-import * as _transmart from './transmart';
-import * as _alibaba from './alibaba';
-import * as _baidu from './baidu';
-import * as _baidu_field from './baidu_field';
-import * as _tencent from './tencent';
-import * as _volcengine from './volcengine';
-import * as _niutrans from './niutrans';
-import * as _youdao from './youdao';
-import * as _bing_dict from './bing_dict';
-import * as _cambridge_dict from './cambridge_dict';
-import * as _caiyun from './caiyun';
-import * as _chatglm from './chatglm';
-import * as _geminipro from './geminipro';
-import * as _ollama from './ollama';
-import * as _local_mt from './local_mt';
+import * as deeplInfo from './deepl/info';
+import * as yandexInfo from './yandex/info';
+import * as openaiInfo from './openai/info';
+import * as googleInfo from './google/info';
+import * as transmartInfo from './transmart/info';
+import * as alibabaInfo from './alibaba/info';
+import * as baiduInfo from './baidu/info';
+import * as baidu_fieldInfo from './baidu_field/info';
+import * as tencentInfo from './tencent/info';
+import * as volcengineInfo from './volcengine/info';
+import * as niutransInfo from './niutrans/info';
+import * as youdaoInfo from './youdao/info';
+import * as bing_dictInfo from './bing_dict/info';
+import * as cambridge_dictInfo from './cambridge_dict/info';
+import * as caiyunInfo from './caiyun/info';
+import * as chatglmInfo from './chatglm/info';
+import * as geminiproInfo from './geminipro/info';
+import * as ollamaInfo from './ollama/info';
+import * as local_mtInfo from './local_mt/info';
+
+const _deepl = lazyService(
+    deeplInfo,
+    'translate',
+    () => import('./deepl'),
+    () => import('./deepl/Config')
+);
+const _yandex = lazyService(
+    yandexInfo,
+    'translate',
+    () => import('./yandex'),
+    () => import('./yandex/Config')
+);
+const _openai = lazyService(
+    openaiInfo,
+    'translate',
+    () => import('./openai'),
+    () => import('./openai/Config')
+);
+const _google = lazyService(
+    googleInfo,
+    'translate',
+    () => import('./google'),
+    () => import('./google/Config')
+);
+const _transmart = lazyService(
+    transmartInfo,
+    'translate',
+    () => import('./transmart'),
+    () => import('./transmart/Config')
+);
+const _alibaba = lazyService(
+    alibabaInfo,
+    'translate',
+    () => import('./alibaba'),
+    () => import('./alibaba/Config')
+);
+const _baidu = lazyService(
+    baiduInfo,
+    'translate',
+    () => import('./baidu'),
+    () => import('./baidu/Config')
+);
+const _baidu_field = lazyService(
+    baidu_fieldInfo,
+    'translate',
+    () => import('./baidu_field'),
+    () => import('./baidu_field/Config')
+);
+const _tencent = lazyService(
+    tencentInfo,
+    'translate',
+    () => import('./tencent'),
+    () => import('./tencent/Config')
+);
+const _volcengine = lazyService(
+    volcengineInfo,
+    'translate',
+    () => import('./volcengine'),
+    () => import('./volcengine/Config')
+);
+const _niutrans = lazyService(
+    niutransInfo,
+    'translate',
+    () => import('./niutrans'),
+    () => import('./niutrans/Config')
+);
+const _youdao = lazyService(
+    youdaoInfo,
+    'translate',
+    () => import('./youdao'),
+    () => import('./youdao/Config')
+);
+const _bing_dict = lazyService(
+    bing_dictInfo,
+    'translate',
+    () => import('./bing_dict'),
+    () => import('./bing_dict/Config')
+);
+const _cambridge_dict = lazyService(
+    cambridge_dictInfo,
+    'translate',
+    () => import('./cambridge_dict'),
+    () => import('./cambridge_dict/Config')
+);
+const _caiyun = lazyService(
+    caiyunInfo,
+    'translate',
+    () => import('./caiyun'),
+    () => import('./caiyun/Config')
+);
+const _chatglm = lazyService(
+    chatglmInfo,
+    'translate',
+    () => import('./chatglm'),
+    () => import('./chatglm/Config')
+);
+const _geminipro = lazyService(
+    geminiproInfo,
+    'translate',
+    () => import('./geminipro'),
+    () => import('./geminipro/Config')
+);
+const _ollama = lazyService(
+    ollamaInfo,
+    'translate',
+    () => import('./ollama'),
+    () => import('./ollama/Config')
+);
+const _local_mt = lazyService(
+    local_mtInfo,
+    'translate',
+    () => import('./local_mt'),
+    () => import('./local_mt/Config')
+);
 
 export const deepl = guardService('translate', 'deepl', _deepl);
 export const yandex = guardService('translate', 'yandex', _yandex);

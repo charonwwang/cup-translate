@@ -6,10 +6,9 @@ import { checkPolicy } from '../../../../utils/requestRuntime';
 import { resolveSpeechService, speechText } from '../../../../utils/speechService';
 import { useSpeech } from '../../../../hooks/useSpeech';
 import { resolveLocalModel } from '../../../../services/translate/local_mt/options';
-import { supplementTranslation } from '../../../../utils/supplementTranslation';
+import { detailsOnce, supplementTranslation } from '../../../../utils/supplementTranslation';
 import { Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Tooltip } from '@nextui-org/react';
 import { LuChevronDown, LuChevronUp, LuGripVertical, LuRotateCcw } from 'react-icons/lu';
-import { BaseDirectory, readTextFile } from '@tauri-apps/api/fs';
 import { sendNotification } from '@tauri-apps/api/notification';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { LuSquare, LuLoader2, LuVolume2, LuCopy, LuArrowLeftRight } from 'react-icons/lu';
@@ -114,7 +113,7 @@ export default function TargetArea(props) {
     useEffect(() => {
         setSpeechOverride('');
     }, [speechPolicy]);
-    const effectiveTtsList = speechService ? [speechService] : [];
+
     const [historyDisable] = useConfig('history_disable', false);
     const [isLoading, setIsLoading] = useState(false);
     const [hide, setHide] = useState(true);
@@ -122,6 +121,7 @@ export default function TargetArea(props) {
     const [result, setResult] = useState('');
     const [termChecks, setTermChecks] = useState([]);
     const requestController = useRef(null);
+    const [detailsAction, setDetailsAction] = useState(null);
     const [backTranslation, setBackTranslation] = useState(null);
     const [showBack, setShowBack] = useState(false);
     const [backLoading, setBackLoading] = useState(false);
@@ -171,7 +171,6 @@ export default function TargetArea(props) {
         requestRevision,
         glossary,
     ]);
-    const [ttsPluginInfo, setTtsPluginInfo] = useState();
     const { t } = useTranslation();
     const toastStyle = useToastStyle();
     const speechContext = JSON.stringify([dictionaryKey, speechService]);
@@ -232,6 +231,7 @@ export default function TargetArea(props) {
 
     // listen to translation
     useEffect(() => {
+        setDetailsAction(null);
         setResult('');
         setTermChecks([]);
         dictionaryRequest.current?.cancel();
@@ -340,6 +340,7 @@ export default function TargetArea(props) {
         activeRequest.current = null;
         requestController.current?.abort();
         setError('');
+        setDetailsAction(null);
         requestController.current = new AbortController();
         const signal = requestController.current.signal;
         const currentController = requestController.current;
@@ -411,7 +412,11 @@ export default function TargetArea(props) {
 
         if (whetherPluginService(currentTranslateServiceInstanceKey)) {
             const pluginInfo = pluginList['translate'][translateServiceName];
-            if (sourceLanguage in pluginInfo.language && targetLanguage in pluginInfo.language) {
+            if (
+                pluginInfo?.language &&
+                sourceLanguage in pluginInfo.language &&
+                targetLanguage in pluginInfo.language
+            ) {
                 const newTargetLanguage = targetLanguage;
                 setIsLoading(true);
                 setHide(true);
@@ -531,16 +536,25 @@ export default function TargetArea(props) {
                             v = finalize(v);
                             setResult(v);
                             setIsLoading(false);
-                            void supplementTranslation(
-                                builtinServices[translateServiceName],
-                                v,
-                                LanguageEnum[activeSourceLanguage] ?? LanguageEnum[sourceLanguage],
-                                LanguageEnum[newTargetLanguage],
-                                { config: structuredClone(instanceConfig), signal },
-                                (value) => {
-                                    if (activeRequest.current === id && !signal.aborted) setResult(value);
-                                }
-                            );
+                            const enrich = () =>
+                                supplementTranslation(
+                                    builtinServices[translateServiceName],
+                                    v,
+                                    LanguageEnum[activeSourceLanguage] ?? LanguageEnum[sourceLanguage],
+                                    LanguageEnum[newTargetLanguage],
+                                    { config: structuredClone(instanceConfig), signal },
+                                    (value) => {
+                                        if (activeRequest.current === id && !signal.aborted) setResult(value);
+                                    }
+                                );
+                            if (
+                                instanceConfig?.dictionary_on_demand &&
+                                translateServiceName === 'google' &&
+                                typeof v === 'object' &&
+                                v
+                            ) {
+                                setDetailsAction(() => detailsOnce(signal, enrich));
+                            } else if (builtinServices[translateServiceName].supplement) void enrich();
                             if (v !== '') {
                                 setHideOnce(false);
                             }
@@ -589,26 +603,6 @@ export default function TargetArea(props) {
         }
     };
 
-    // refresh tts config
-    useEffect(() => {
-        if (effectiveTtsList.length > 0 && getServiceSouceType(effectiveTtsList[0]) === ServiceSourceType.PLUGIN) {
-            readTextFile(`plugins/tts/${getServiceName(effectiveTtsList[0])}/info.json`, {
-                dir: BaseDirectory.AppConfig,
-            }).then(
-                (infoStr) => {
-                    try {
-                        setTtsPluginInfo(JSON.parse(infoStr));
-                    } catch (e) {
-                        console.error('[plugin] broken tts plugin info.json:', e);
-                    }
-                },
-                (e) => {
-                    console.error('[plugin] failed to read tts plugin info.json:', e);
-                }
-            );
-        }
-    }, [speechService]);
-
     // handle tts speak for any text, not just the main translation
     const speakWithService = async (text, language) => {
         const instanceKey = speechService;
@@ -624,6 +618,9 @@ export default function TargetArea(props) {
             );
         if (getServiceSouceType(instanceKey) === ServiceSourceType.PLUGIN) {
             const pluginConfig = serviceInstanceConfigMap[instanceKey];
+            const pluginName = getServiceName(instanceKey);
+            const ttsPluginInfo =
+                pluginList.tts[pluginName] ?? (await invoke('plugin_info', { pluginType: 'tts', pluginName }));
             if (!(language in ttsPluginInfo.language)) {
                 throw new Error(t('common.language_not_supported'));
             }
@@ -934,11 +931,11 @@ export default function TargetArea(props) {
     const translateServiceName = getServiceName(currentTranslateServiceInstanceKey);
     const currentPluginService = whetherPluginService(currentTranslateServiceInstanceKey);
     const engineIcon = currentPluginService
-        ? pluginList.translate[translateServiceName].icon
+        ? pluginList.translate[translateServiceName]?.icon
         : builtinServices[translateServiceName].info.icon;
     const engineDisplayName = getInstanceName(currentTranslateServiceInstanceKey, () =>
         currentPluginService
-            ? pluginList.translate[translateServiceName].display
+            ? pluginList.translate[translateServiceName]?.display
             : t(`services.translate.${translateServiceName}.title`)
     );
     const sourceTag = String(activeSourceLanguage || 'en')
@@ -990,7 +987,7 @@ export default function TargetArea(props) {
                                         <img
                                             src={
                                                 plugin
-                                                    ? pluginList.translate[serviceName].icon
+                                                    ? pluginList.translate[serviceName]?.icon
                                                     : builtinServices[serviceName].info.icon
                                             }
                                             className='h-[16px] w-[16px] object-contain'
@@ -1000,7 +997,7 @@ export default function TargetArea(props) {
                                 >
                                     {getInstanceName(instanceKey, () =>
                                         plugin
-                                            ? pluginList.translate[serviceName].display
+                                            ? pluginList.translate[serviceName]?.display
                                             : t(`services.translate.${serviceName}.title`)
                                     )}
                                 </DropdownItem>
@@ -1034,6 +1031,18 @@ export default function TargetArea(props) {
                     </div>
                 )}
 
+                {detailsAction && result && (
+                    <button
+                        type='button'
+                        className='text-xs text-primary hover:underline'
+                        onClick={() => {
+                            setDetailsAction(null);
+                            void detailsAction();
+                        }}
+                    >
+                        {t('models.load_details')}
+                    </button>
+                )}
                 {resultMode !== 'word' && result && pronunciationDetails}
 
                 {resultMode !== 'word' && result && speechService && (
@@ -1612,7 +1621,7 @@ export default function TargetArea(props) {
                             <img
                                 src={
                                     getServiceSouceType(collectionServiceInstanceName) === ServiceSourceType.PLUGIN
-                                        ? pluginList.collection[getServiceName(collectionServiceInstanceName)].icon
+                                        ? pluginList.collection[getServiceName(collectionServiceInstanceName)]?.icon
                                         : builtinCollectionServices[getServiceName(collectionServiceInstanceName)].info
                                               .icon
                                 }

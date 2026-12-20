@@ -1,6 +1,3 @@
-import { useState } from 'react';
-import { Button } from '@nextui-org/react';
-import { useTranslation } from 'react-i18next';
 import { fetchWithTimeout as fetch } from '../../../utils/fetchWithTimeout';
 import { chunkText } from './chunkText';
 
@@ -78,81 +75,4 @@ export async function tts(text, lang, options = {}) {
     return result;
 }
 
-export const info = {
-    display: 'Google TTS',
-    name: 'google_tts',
-    icon: '/logo/google.svg',
-    server: 'translate.google.com',
-};
-
-export const Language = Object.freeze(
-    Object.fromEntries(
-        [
-            'zh_cn',
-            'zh_tw',
-            'en',
-            'ja',
-            'ko',
-            'fr',
-            'de',
-            'es',
-            'ru',
-            'it',
-            'tr',
-            'pt_pt',
-            'pt_br',
-            'ar',
-            'hi',
-            'th',
-            'vi',
-            'id',
-            'ms',
-            'uk',
-            'fa',
-            'he',
-            'sv',
-            'pl',
-            'nl',
-            'nb_no',
-            'nn_no',
-            'km',
-        ].map((key) => [key, key])
-    )
-);
-
-export function Config({ onClose, updateServiceList, instanceKey }) {
-    const { t } = useTranslation();
-    const [error, setError] = useState('');
-    const [saving, setSaving] = useState(false);
-    return (
-        <>
-            <p>{t('translate.google_speech_hint')}</p>
-            {error && (
-                <p
-                    role='alert'
-                    className='break-all'
-                >
-                    {t('models.speech_action_failed')} {error}
-                </p>
-            )}
-            <Button
-                color='primary'
-                isLoading={saving}
-                onPress={async () => {
-                    setSaving(true);
-                    setError('');
-                    try {
-                        await updateServiceList(instanceKey);
-                        onClose();
-                    } catch (failure) {
-                        setError(String(failure));
-                    } finally {
-                        setSaving(false);
-                    }
-                }}
-            >
-                {t('common.ok')}
-            </Button>
-        </>
-    );
-}
+export * from './info';

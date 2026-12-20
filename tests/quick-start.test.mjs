@@ -109,23 +109,26 @@ test('native startup captures profile before defaults and opens settings after h
 test('all 21 UI languages resolve the guide and all targets through the real fallback chains', async () => {
     const { default: i18next } = await import('i18next');
     const setup = await readFile('src/i18n/index.jsx', 'utf8');
-    const bindings = {};
-    for (const [, name, file] of setup.matchAll(/import (\w+) from '\.\/locales\/(\w+)\.json'/g)) {
-        bindings[name] = JSON.parse(await readFile('src/i18n/locales/' + file + '.json', 'utf8'));
-    }
-    const config = new Function(...Object.keys(bindings), 'return ' + setup.split('.init(')[1].split(');')[0])(
-        ...Object.values(bindings)
-    );
     const i18n = i18next.createInstance();
-    await i18n.init({ ...config, lng: 'en' });
+    const en = JSON.parse(await readFile('src/i18n/locales/en_US.json', 'utf8'));
+    const load = async (path) => ({ default: JSON.parse(await readFile('src/i18n/' + path, 'utf8')) });
+    const body = setup
+        .slice(setup.indexOf('export const locales'))
+        .replace('export const', 'const')
+        .replaceAll('import(', 'load(')
+        .replace('.use(initReactI18next)', '')
+        .replace('export default i18n;', 'return locales;');
+    const locales = new Function('i18n', 'en_US', 'load', body)(i18n, en, load);
+    assert.deepEqual(Object.keys(i18n.store.data), ['en']);
     const card = await readFile('src/window/Config/pages/General/QuickStart.jsx', 'utf8');
     const keys = [...card.matchAll(/\bt\('([^']+)'/g)].map((m) => m[1]);
     const target = (await readFile('src/utils/language.ts', 'utf8')).split('languageList = [')[1].split(']')[0];
     for (const [, lang] of target.matchAll(/'(\w+)'/g)) keys.push('languages.' + lang);
-    assert.equal(Object.keys(config.resources).length, 21);
+    assert.equal(Object.keys(locales).length, 21);
     assert.ok(keys.length > 35);
-    for (const lng of Object.keys(config.resources)) {
+    for (const lng of Object.keys(locales)) {
         await i18n.changeLanguage(lng);
+        assert.ok(i18n.hasResourceBundle(lng, 'translation'), lng);
         for (const key of keys) assert.ok(i18n.exists(key) && i18n.t(key).trim(), lng + ' missing ' + key);
     }
 });

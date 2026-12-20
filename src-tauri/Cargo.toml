@@ -1,6 +1,6 @@
 [package]
 name = "cup-translate"
-version = "3.0.15"
+version = "3.0.16"
 description = "cup-translate - lightweight selection translation (community fork of pot-desktop)"
 authors = ["charonwwang", "pot-app (upstream)"]
 license = "GPL-3.0-only"
@@ -72,7 +72,7 @@ macos-accessibility-client = "0.0.1"
 window-shadows = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows = {version="0.58.0",features= ["Win32_System_Com", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Graphics_Imaging", "Media_Ocr", "Foundation", "Globalization", "Storage", "Storage_Streams"] }
+windows = {version="0.58.0",features= ["Win32_System_Com", "Win32_System_DataExchange", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Graphics_Imaging", "Media_Ocr", "Foundation", "Globalization", "Storage", "Storage_Streams"] }
 window-shadows = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]

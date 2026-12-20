@@ -7,7 +7,7 @@ import * as providers from '../../services/translate';
 import { invoke } from '@tauri-apps/api/tauri';
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { readDir, BaseDirectory, readTextFile, exists } from '@tauri-apps/api/fs';
+import { configuredPlugins, instanceConfigs, readyPrefix } from './startup';
 import { DragDropContext, Draggable, Droppable } from 'react-beautiful-dnd';
 import { appWindow, currentMonitor } from '@tauri-apps/api/window';
 import { appConfigDir, join } from '@tauri-apps/api/path';
@@ -118,7 +118,8 @@ export default function Translate() {
     const [eligible, setEligible] = useState([]);
     const [checkingServices, setCheckingServices] = useState(true);
     const [pined, setPined] = useState(false);
-    const [pluginList, setPluginList] = useState(null);
+    const [pluginList, setPluginList] = useState({ translate: {}, recognize: {}, tts: {}, collection: {} });
+    const [pluginRevision, setPluginRevision] = useState(0);
     const [serviceInstanceConfigMap, setServiceInstanceConfigMap] = useState(null);
     const reorder = (list, startIndex, endIndex) => {
         const result = Array.from(list);
@@ -210,38 +211,8 @@ export default function Translate() {
         }
     }, [rememberWindowSize]);
 
-    const loadPluginList = async () => {
-        const serviceTypeList = ['translate', 'tts', 'recognize', 'collection'];
-        let temp = {};
-        for (const serviceType of serviceTypeList) {
-            temp[serviceType] = {};
-            if (await exists(`plugins/${serviceType}`, { dir: BaseDirectory.AppConfig })) {
-                const plugins = await readDir(`plugins/${serviceType}`, { dir: BaseDirectory.AppConfig });
-                for (const plugin of plugins) {
-                    let pluginInfo;
-                    try {
-                        pluginInfo = await invoke('plugin_info', { pluginType: serviceType, pluginName: plugin.name });
-                    } catch (e) {
-                        console.error(`[plugin] skip broken plugin ${plugin.name}:`, e);
-                        continue;
-                    }
-                    if ('icon' in pluginInfo) {
-                        const appConfigDirPath = await appConfigDir();
-                        const iconPath = await join(
-                            appConfigDirPath,
-                            `plugins/${serviceType}/${plugin.name}/${pluginInfo.icon}`
-                        );
-                        pluginInfo.icon = convertFileSrc(iconPath);
-                    }
-                    temp[serviceType][plugin.name] = pluginInfo;
-                }
-            }
-        }
-        setPluginList({ ...temp });
-    };
-
+    const loadPluginList = () => setPluginRevision((value) => value + 1);
     useEffect(() => {
-        loadPluginList();
         // 每次挂载都重新订阅：listen() 返回 Promise（恒真值），
         // 旧写法 `if (!unlisten)` 永远不成立，导致插件安装/卸载后
         // 翻译窗口的 pluginList 一直停留在旧数据。
@@ -251,44 +222,82 @@ export default function Translate() {
         };
     }, []);
 
-    const loadServiceInstanceConfigMap = async () => {
-        const config = {};
-        for (const serviceInstanceKey of translateServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        for (const serviceInstanceKey of recognizeServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        for (const serviceInstanceKey of ttsServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        for (const serviceInstanceKey of collectionServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        setServiceInstanceConfigMap({ ...config });
-    };
     useEffect(() => {
-        if (
-            translateServiceInstanceList !== null &&
-            recognizeServiceInstanceList !== null &&
-            ttsServiceInstanceList !== null &&
-            collectionServiceInstanceList !== null
-        ) {
-            loadServiceInstanceConfigMap();
+        const pending = listen('tauri://focus', loadPluginList);
+        return () => {
+            pending.then((stop) => stop());
+        };
+    }, []);
+    useEffect(() => {
+        const groups = {
+            translate: translateServiceInstanceList,
+            recognize: recognizeServiceInstanceList,
+            tts: ttsServiceInstanceList,
+            collection: collectionServiceInstanceList,
+        };
+        if (!Object.values(groups).every(Array.isArray)) return;
+        let live = true;
+        const lookup = async (pluginType, pluginName) => {
+            const metadata = await invoke('plugin_info', { pluginType, pluginName });
+            if (metadata.icon) {
+                const path = await join(await appConfigDir(), 'plugins', pluginType, pluginName, metadata.icon);
+                return { ...metadata, icon: convertFileSrc(path) };
+            }
+            return metadata;
+        };
+        for (const [type, keys] of Object.entries(groups)) {
+            configuredPlugins(type, keys, lookup).then((metadata) => {
+                if (live)
+                    setPluginList((old) =>
+                        JSON.stringify(old[type]) === JSON.stringify(metadata) ? old : { ...old, [type]: metadata }
+                    );
+            });
         }
+        return () => {
+            live = false;
+        };
     }, [
         translateServiceInstanceList,
         recognizeServiceInstanceList,
         ttsServiceInstanceList,
         collectionServiceInstanceList,
+        pluginRevision,
+        revision,
     ]);
-
+    useEffect(() => {
+        const lists = [
+            translateServiceInstanceList,
+            recognizeServiceInstanceList,
+            ttsServiceInstanceList,
+            collectionServiceInstanceList,
+        ];
+        if (!lists.every(Array.isArray)) return;
+        let live = true;
+        instanceConfigs(lists, (key) => store.get(key))
+            .then((config) => {
+                if (live) setServiceInstanceConfigMap(config);
+            })
+            .catch(() => {
+                if (live) {
+                    setServiceInstanceConfigMap(null);
+                    setCheckingServices(false);
+                }
+            });
+        return () => {
+            live = false;
+        };
+    }, [
+        translateServiceInstanceList,
+        recognizeServiceInstanceList,
+        ttsServiceInstanceList,
+        collectionServiceInstanceList,
+        revision,
+    ]);
     useEffect(() => {
         let live = true;
         const pending = listen('request_context_invalidated', () => {
             if (live) {
                 setRevision((v) => v + 1);
-                loadServiceInstanceConfigMap();
             }
         });
         return () => {
@@ -321,7 +330,8 @@ export default function Translate() {
                     }
                 }
             }
-            const next = translateServiceInstanceList.filter((key) => {
+            const ordered = readyPrefix(translateServiceInstanceList, pluginList.translate);
+            const next = ordered.filter((key) => {
                 const name = key.split('@')[0];
                 const provider =
                     providers[name] ??
@@ -338,13 +348,24 @@ export default function Translate() {
             });
             if (live) {
                 setEligible(next);
-                setCheckingServices(false);
+                setCheckingServices(!next.length && ordered.length < translateServiceInstanceList.length);
             }
         })();
         return () => {
             live = false;
         };
-    }, [from, to, detected, secondLanguage, privacyMode, serviceInstanceConfigMap, pluginList, revision, glossary]);
+    }, [
+        from,
+        to,
+        detected,
+        secondLanguage,
+        privacyMode,
+        serviceInstanceConfigMap,
+        pluginList.translate,
+        translateServiceInstanceList,
+        revision,
+        glossary,
+    ]);
     const primaryServiceKey = eligible[0];
 
     return (
@@ -396,7 +417,12 @@ export default function Translate() {
                 <div className={`${osType === 'Linux' ? 'h-[calc(100vh-46px)]' : 'h-[calc(100vh-44px)]'} `}>
                     <div className='translate-scroll h-full overflow-y-auto'>
                         <div>
-                            {serviceInstanceConfigMap !== null && (
+                            {serviceInstanceConfigMap === null ? (
+                                <div
+                                    role='status'
+                                    className='h-14 animate-pulse bg-default-100'
+                                />
+                            ) : (
                                 <SourceArea
                                     pined={pined}
                                     pluginList={pluginList}

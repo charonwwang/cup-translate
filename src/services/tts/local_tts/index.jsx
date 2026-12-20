@@ -7,5 +7,4 @@ export async function tts(text, lang, options = {}) {
     return await invoke('tts_speak', { text, lang });
 }
 
-export * from './Config';
 export * from './info';

@@ -20,7 +20,9 @@ async function measure() {
     const sum = (items) => items.reduce((bytes, item) => bytes + size(item), 0);
     const chunks = output.filter((item) => item.type === 'chunk');
     const entry = chunks.find((item) => item.isEntry && item.name === 'index');
-    const translate = chunks.find((item) => item.facadeModuleId?.endsWith('/window/Translate/index.jsx'));
+    const translate = chunks.find((item) =>
+        Object.keys(item.modules).some((id) => id.replaceAll('\\', '/').endsWith('/window/Translate/index.jsx'))
+    );
     const visited = new Set();
     function visit(item) {
         if (visited.has(item)) return;
@@ -30,6 +32,15 @@ async function measure() {
     visit(entry);
     const entryJs = sum([...visited]);
     visit(translate);
+    for (const path of [
+        '/services/translate/google/index.jsx',
+        '/i18n/locales/zh_CN.json',
+        '/i18n/locales/zh_TW.json',
+    ]) {
+        const part = chunks.find((chunk) => Object.keys(chunk.modules).some((id) => id.endsWith(path)));
+        if (!part) throw new Error('Missing default module ' + path);
+        visit(part);
+    }
     const modules = [...visited].flatMap((chunk) => Object.keys(chunk.modules));
     return {
         dist: sum(output) + publicBytes,
@@ -53,3 +64,6 @@ const current = await measure();
 const budget = 4_500_000;
 console.log(JSON.stringify({ platform, unit: 'bytes', flags: flags.size, budget, current }, null, 2));
 if (current.dist > budget) throw new Error('Desktop frontend exceeds 4.5 MB');
+
+if (platform === 'windows' && current.entryAndTranslateJs > 1_100_000)
+    throw new Error('Default translation path exceeds 1.10 MB');

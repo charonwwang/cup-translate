@@ -57,6 +57,7 @@ export default function QwenSpeech({ open, onClose, mode = 'models' }) {
         setReady(false);
         setDiscarding(false);
         setStatus(null);
+        setInstalling(false);
         setBusy(false);
         setDevice(null);
         setAccepted(false);
@@ -81,8 +82,15 @@ export default function QwenSpeech({ open, onClose, mode = 'models' }) {
             speech.stop();
         };
     }, [open]);
+    const [installing, setInstalling] = useState(false);
+    const tracking = installing || active(status?.task?.state);
     useEffect(() => {
-        if (!open) return;
+        if (!open || !previewStarted) return;
+        const timer = setInterval(() => setElapsed(Math.floor((Date.now() - previewStarted) / 1000)), 1000);
+        return () => clearInterval(timer);
+    }, [open, previewStarted]);
+    useEffect(() => {
+        if (!open || !tracking) return;
         let live = true;
         let pending = false;
         const timer = setInterval(async () => {
@@ -92,7 +100,6 @@ export default function QwenSpeech({ open, onClose, mode = 'models' }) {
                 const value = await invoke('qwen_status');
                 if (live) {
                     setStatus(value);
-                    if (previewStarted) setElapsed(Math.floor((Date.now() - previewStarted) / 1000));
                 }
             } catch {
                 /* Preserve status during a transient IPC failure. */
@@ -104,7 +111,7 @@ export default function QwenSpeech({ open, onClose, mode = 'models' }) {
             live = false;
             clearInterval(timer);
         };
-    }, [open, previewStarted]);
+    }, [open, tracking, installing]);
     const stopPreview = async () => {
         const loading = speech.status === 'loading';
         speech.stop();
@@ -140,6 +147,7 @@ export default function QwenSpeech({ open, onClose, mode = 'models' }) {
         onClose();
     };
     const install = async () => {
+        setInstalling(true);
         const id = generation.current;
         setBusy(true);
         setError('');
@@ -150,6 +158,7 @@ export default function QwenSpeech({ open, onClose, mode = 'models' }) {
         } catch (failure) {
             if (id === generation.current) setError(String(failure));
         } finally {
+            if (id === generation.current) setInstalling(false);
             if (id === generation.current) setBusy(false);
         }
     };

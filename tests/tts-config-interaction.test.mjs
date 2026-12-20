@@ -77,7 +77,7 @@ test('System voice: opening does not persist defaults, save submits edited name 
     assert.equal(closed, true);
 });
 test('Google and Piper/Kokoro registration waits for commit and retains the dialog on failure', async () => {
-    for (const path of ['src/services/tts/google_tts/index.jsx', 'src/services/tts/piper_tts/Config.jsx']) {
+    for (const path of ['src/services/tts/google_tts/Config.jsx', 'src/services/tts/piper_tts/Config.jsx']) {
         let closed = false;
         const h = await componentHarness(path, 'Config', { useNavigate: () => () => {} });
         const props = {

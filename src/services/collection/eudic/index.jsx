@@ -11,5 +11,4 @@ export async function collection(source, target, options = {}) {
     const config = await resolveSecrets(options.config ?? (await store.get('eudic')) ?? {});
     return createEudicClient(transport, config).collect(source);
 }
-export * from './Config';
 export * from './info';

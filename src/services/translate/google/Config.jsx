@@ -1,5 +1,5 @@
 import { INSTANCE_NAME_CONFIG_KEY } from '../../../utils/service_instance';
-import { Input, Button } from '@nextui-org/react';
+import { Input, Button, Checkbox } from '@nextui-org/react';
 import toast, { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import React, { useState } from 'react';
@@ -45,6 +45,14 @@ export function Config(props) {
                 }}
             >
                 <Toaster />
+                <div className='config-item'>
+                    <Checkbox
+                        isSelected={config.dictionary_on_demand === true}
+                        onValueChange={(value) => setConfig({ ...config, dictionary_on_demand: value })}
+                    >
+                        {t('models.dictionary_on_demand')}
+                    </Checkbox>
+                </div>
                 <div className='config-item'>
                     <Input
                         label={t('services.instance_name')}

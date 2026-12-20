@@ -57,12 +57,34 @@ export default function KokoroVoices({ open, onClose, onBack, onChange, onSpeech
             }
         };
         read();
-        const timer = setInterval(read, 1500);
+
         return () => {
             live = false;
-            clearInterval(timer);
         };
     }, [open]);
+    const tracking = isKokoroBusy(data);
+    useEffect(() => {
+        if (!open || !tracking) return;
+        let live = true;
+        const refreshProgress = async () => {
+            try {
+                const value = await invoke('kokoro_model_status');
+                if (live) {
+                    setData(value);
+                    onChange(value);
+                }
+            } catch {
+                // Preserve the last progress on transient IPC failure.
+            } finally {
+                if (live) timer = setTimeout(refreshProgress, 1500);
+            }
+        };
+        let timer = setTimeout(refreshProgress, 1500);
+        return () => {
+            live = false;
+            clearTimeout(timer);
+        };
+    }, [open, tracking]);
     const run = async (action) => {
         setError('');
         setBusy(true);

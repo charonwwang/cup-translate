@@ -32,9 +32,9 @@ async function localeNames() {
 /** 从 src/i18n/index.js 里取出 resources 中「资源键 -> 语言文件」的映射。 */
 async function resourceMap() {
     const source = await readFile(I18N_INDEX, 'utf8');
-    const body = source.slice(source.indexOf('resources: {'), source.indexOf('},\n});'));
-    const map = {};
-    for (const m of body.matchAll(/(\w+):\s*(\w+),/g)) {
+    const map = { en_US: 'en' };
+    assert.match(source, /resources: *\{ *en: en_US/);
+    for (const m of source.matchAll(/(\w+): \(\) => import\('\.\/locales\/(\w+)\.json'\)/g)) {
         map[m[2]] = m[1];
     }
     return map;

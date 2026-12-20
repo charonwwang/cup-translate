@@ -11,6 +11,7 @@ test('promoting a secondary engine to primary restarts its request with the curr
         cancelled = 0;
     const calls = [];
     const base = {
+        setDetailsAction: () => {},
         setResult: () => {},
         setTermChecks: () => {},
         setDictionaryState: () => {},

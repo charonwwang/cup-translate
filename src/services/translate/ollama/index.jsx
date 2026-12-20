@@ -55,5 +55,4 @@ export async function translate(text, from, to, options = {}) {
     }
     return target.trim();
 }
-export * from './Config';
 export * from './info';

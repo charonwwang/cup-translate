@@ -40,7 +40,10 @@ export default function NativeSpeechInstall({ open, family, voice, model, onBack
     useEffect(() => {
         if (!open || !busy) return;
         let live = true;
+        let pending = false;
         const timer = setInterval(async () => {
+            if (pending) return;
+            pending = true;
             try {
                 const value = await invoke(family === 'kokoro' ? 'kokoro_model_status' : 'piper_catalog');
                 const transfer =
@@ -48,6 +51,8 @@ export default function NativeSpeechInstall({ open, family, voice, model, onBack
                 if (live) setTask(transfer);
             } catch {
                 /* Keep the last transfer state. */
+            } finally {
+                pending = false;
             }
         }, 1000);
         return () => {

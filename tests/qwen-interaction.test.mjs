@@ -221,6 +221,14 @@ test('Q01: service entry delegates ownership to Qwen, and selection closes befor
 });
 test('Q04: observing install completion never commits configuration or changes fallback policy', async () => {
     const h = await setup({ installed: false });
+    h.render();
+    assert.equal(h.timers.length, 0, 'no status timer before starting installation');
+    await h.button('models.wizard_next').props.onPress();
+    h.find(h.render(), (n) => n.type === 'Checkbox').props.onValueChange(true);
+    h.button('models.wizard_to_install').props.onPress();
+    await h.button('models.begin_install').props.onPress();
+    h.render();
+    assert.equal(h.timers.length, 1);
     h.completeInstall();
     await h.timers[0]();
     h.button('common.close').props.onPress();

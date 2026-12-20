@@ -706,6 +706,8 @@
             "qwen_intro": "Ten languages and nine voices in one model. The app manages dependencies and local inference automatically.",
             "local_service": "App managed · Offline",
             "speech_fallback_hint": "Use provider speech first; choose a fallback for providers without speech",
+            "dictionary_on_demand": "Load dictionary details and examples only on request (Free Dictionary and Google)",
+            "load_details": "Load details · Free Dictionary and Google",
             "dictionary_source_note": "Pronunciations and extra examples: Free Dictionary. Example translations: Google.",
             "save_and_close": "Save and close",
             "wizard_back_check": "Back to checks",

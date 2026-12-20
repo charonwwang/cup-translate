@@ -13,5 +13,4 @@ export async function collection(source, target, options = {}) {
     const config = await resolveSecrets(options.config ?? (await store.get('anki')) ?? {});
     return collectAnki(createAnkiClient(transport, config), source, target);
 }
-export * from './Config';
 export * from './info';
