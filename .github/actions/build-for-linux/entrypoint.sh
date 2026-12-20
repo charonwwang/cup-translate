@@ -94,5 +94,10 @@ for pair in webkit2gtk javascriptcoregtk; do
 done
 # The Wry backport uses libsoup 3 for the header object returned by 4.1.
 ln -s "/usr/lib/$multiarch/libsoup-3.0.so.0" "$compat_dir/libsoup-3.0.so"
+# Debian's ARM cross GCC does not use the host LIBRARY_PATH for linking.
+# Keep the extra search path off native build scripts and proc macros.
+if [ "$INPUT_TARGET" = armv7-unknown-linux-gnueabihf ]; then
+    export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="${CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS:+$CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS }-Lnative=$compat_dir"
+fi
 export LIBRARY_PATH="$compat_dir${LIBRARY_PATH:+:$LIBRARY_PATH}"
 bash .github/actions/build.sh

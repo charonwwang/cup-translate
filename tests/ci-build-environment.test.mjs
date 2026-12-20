@@ -228,3 +228,45 @@ test('modern CMake targets explicitly select MT before the full release build st
     assert.match(cmake, /MSVC_RUNTIME_LIBRARY MultiThreaded/);
     assert.match(cmake, /target_link_libraries\(crt_contract PRIVATE model_candidate\)/);
 });
+
+test('ARMv7 cross linker receives the private WebKit directory without changing host Rust flags', async () => {
+    const code = await readFile('.github/actions/build-for-linux/entrypoint.sh', 'utf8');
+    const setup = code.slice(
+        code.indexOf('ln -s "/usr/lib/$multiarch/libsoup-3.0.so.0"'),
+        code.lastIndexOf('bash .github/actions/build.sh')
+    );
+    for (const target of ['armv7-unknown-linux-gnueabihf', 'x86_64-unknown-linux-gnu']) {
+        const result = spawnSync(
+            hostBash,
+            [
+                '-c',
+                [
+                    'set -eu',
+                    'ln() { :; }',
+                    'multiarch=test',
+                    'compat_dir=/private/fixture',
+                    'unset RUSTFLAGS CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS',
+                    setup,
+                    'echo "host=$' + '{RUSTFLAGS:-}"',
+                    'echo "arm=$' + '{CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS:-}"',
+                ].join('\n'),
+            ],
+            { encoding: 'utf8', env: { ...process.env, INPUT_TARGET: target } }
+        );
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+            'host=',
+            target.startsWith('armv7') ? 'arm=-Lnative=/private/fixture' : 'arm=',
+        ]);
+    }
+});
+
+test('Tauri armhfp RPM maps to a 32-bit hard-float target for the WebKit dependency rewrite', async () => {
+    const script = await readFile('packaging/fix-rpm-webkit.sh', 'utf8');
+    const select = script.slice(script.indexOf('case "$arch"'), script.indexOf('# Independently verify'));
+    const result = spawnSync(hostBash, ['-c', 'set -eu\narch=armhfp\n' + select + '\necho "$arch|$suffix"'], {
+        encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'armv7hl|');
+});

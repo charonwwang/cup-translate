@@ -21,6 +21,8 @@ test "$name" = cup-translate
 case "$arch" in
     x86_64|aarch64) suffix='()(64bit)' ;;
     i686|i586|i386) suffix='' ;;
+    # Tauri uses Fedora's armhfp family name. rpmbuild expects the CPU.
+    armhfp|armv7hl) arch=armv7hl; suffix='' ;;
     *) echo "Unsupported RPM architecture: $arch" >&2; exit 1 ;;
 esac
 # Independently verify the extracted payload before altering metadata.
