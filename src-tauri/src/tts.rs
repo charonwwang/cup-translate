@@ -268,24 +268,32 @@ mod tests {
     /// 且它确实存在于任何 POSIX 系统上。
     #[test]
     fn engine_probe_requires_a_zero_exit_status() {
+        // Windows 不提供 POSIX false。Rust 测试程序会拒绝 --version，
+        // 可在不依赖 Git Bash 或外部工具的情况下复现“启动成功但退出失败”。
+        #[cfg(windows)]
+        let program = std::env::current_exe().unwrap();
+        #[cfg(windows)]
+        let program = program.to_str().unwrap();
+        #[cfg(not(windows))]
+        let program = "false";
         // 先确认反例命令在本机确实存在且以非 0 退出，否则测试本身不成立
-        let probe = std::process::Command::new("false")
+        let probe = std::process::Command::new(program)
             .arg("--version")
             .output();
         let (old_criterion, new_criterion) = match probe {
             Ok(output) => (true, output.status.success()),
-            Err(_) => panic!("'false' must exist on this platform; test precondition"),
+            Err(e) => panic!("test precondition: could not run {program}: {e}"),
         };
         assert!(
             !new_criterion,
-            "'false --version' must exit nonzero; test precondition (got success)"
+            "'{program} --version' must exit nonzero; test precondition (got success)"
         );
         assert!(
             old_criterion,
             "the old criterion (is_ok) wrongly accepts this nonzero exit — that is the bug being fixed"
         );
         assert!(
-            !engine_available("false"),
+            !engine_available(program),
             "a probe that exits nonzero must NOT be reported as an available engine"
         );
     }
