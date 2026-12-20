@@ -8,6 +8,53 @@ use tauri::{ClipboardManager, Manager};
 
 pub struct ClipboardMonitorEnableWrapper(pub Mutex<ClipboardSession>);
 
+// Only keep a short-lived fingerprint, never clipboard data or a persistent log.
+// Mark before writing because a native notification can race the IPC reply.
+#[derive(Clone, Copy, PartialEq)]
+struct OwnWrite(u64, std::time::Instant);
+static OWN_WRITE: Mutex<Option<OwnWrite>> = Mutex::new(None);
+impl OwnWrite {
+    fn fingerprint(text: &str) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        hasher.finish()
+    }
+    fn consume(pending: &mut Option<Self>, text: &str, now: std::time::Instant) -> bool {
+        let Some(last) = *pending else {
+            return false;
+        };
+        if now.saturating_duration_since(last.1) > std::time::Duration::from_secs(2) {
+            *pending = None;
+            return false;
+        }
+        if last.0 != Self::fingerprint(text) {
+            return false;
+        }
+        *pending = None;
+        true
+    }
+}
+
+#[tauri::command]
+pub fn write_clipboard_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    let stamp = OwnWrite(OwnWrite::fingerprint(&text), std::time::Instant::now());
+    if MONITOR_RUNNING.load(Ordering::Acquire) {
+        if let Ok(mut own) = OWN_WRITE.lock() {
+            *own = Some(stamp);
+        }
+    }
+    if app.clipboard_manager().write_text(text).is_err() {
+        if let Ok(mut own) = OWN_WRITE.lock() {
+            if *own == Some(stamp) {
+                *own = None;
+            }
+        }
+        return Err("Clipboard write failed".into());
+    }
+    Ok(())
+}
+
 /// Reconcile only after the backend store has been refreshed and unlocked.
 pub fn sync_clipboard_monitor(app: &tauri::AppHandle) {
     let Some(state) = app.try_state::<ClipboardMonitorEnableWrapper>() else {
@@ -87,12 +134,15 @@ pub fn start_clipboard_monitor(app_handle: tauri::AppHandle) {
                 if let Ok(value) = app_handle.clipboard_manager().read_text() {
                     let text = value.unwrap_or_default();
                     baseline = Some(started);
+                    let internal = OWN_WRITE.lock().is_ok_and(|mut own| {
+                        OwnWrite::consume(&mut own, &text, std::time::Instant::now())
+                    });
                     let changed = state
                         .0
                         .lock()
                         .ok()
                         .and_then(|session| session.changed(started, &mut previous, text));
-                    if let Some(text) = changed.filter(|text| !text.is_empty()) {
+                    if let Some(text) = changed.filter(|text| !internal && !text.is_empty()) {
                         monitored_clipboard_translate(text);
                     }
                 } else {
@@ -108,7 +158,22 @@ pub fn start_clipboard_monitor(app_handle: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::MONITOR_RUNNING;
+    use super::{OwnWrite, MONITOR_RUNNING};
+    #[test]
+    fn own_write_is_one_shot_and_cannot_swallow_an_unrelated_copy() {
+        let now = std::time::Instant::now();
+        let stamp = OwnWrite(OwnWrite::fingerprint("fixture"), now);
+        let mut pending = Some(stamp);
+        assert!(!OwnWrite::consume(&mut pending, "other", now));
+        assert!(OwnWrite::consume(&mut pending, "fixture", now));
+        assert!(!OwnWrite::consume(&mut pending, "fixture", now));
+        assert!(!OwnWrite::consume(
+            &mut Some(stamp),
+            "fixture",
+            now + std::time::Duration::from_secs(3)
+        ));
+    }
+
     use std::sync::atomic::Ordering;
 
     #[test]

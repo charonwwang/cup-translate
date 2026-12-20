@@ -16,7 +16,7 @@
  *
  * @param {string} text 要写入的文本
  * @param {object} [options]
- * @param {(text: string) => Promise<void>} [options.writer] 实际写入函数，默认用 Tauri 的 writeText（便于注入测试）
+ * @param {(text: string) => Promise<void>} [options.writer] 实际写入函数，默认通过原生命令标记内部复制（便于注入测试）
  * @param {(error: unknown) => void} [options.onError] 失败回调
  * @param {() => void} [options.onSuccess] 成功回调
  * @returns {Promise<boolean>} 是否写入成功
@@ -24,15 +24,12 @@
 export async function writeClipboardSafely(text, options = {}) {
     const { writer, onError, onSuccess } = options;
 
-    let write = writer;
-    if (!write) {
-        // 动态 import：便于在 node 测试里注入 writer，不依赖 Tauri 运行时
-        const mod = await import('@tauri-apps/api/clipboard');
-        write = mod.writeText;
-    }
-
     try {
-        await write(text);
+        if (writer) await writer(text);
+        else {
+            const { invoke } = await import('@tauri-apps/api/tauri');
+            await invoke('write_clipboard_text', { text });
+        }
     } catch (error) {
         if (onError) {
             onError(error);

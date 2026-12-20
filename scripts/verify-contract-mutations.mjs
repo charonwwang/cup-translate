@@ -71,7 +71,10 @@ for (const [name, from, to, pattern, assertion] of cases) {
 }
 
 const component = readFileSync('src/window/Translate/components/TargetArea/index.jsx', 'utf8');
-const dispatchSuite = readFileSync('tests/translation-early-exit.test.mjs', 'utf8');
+const dispatchSuite = readFileSync('tests/translation-early-exit.test.mjs', 'utf8').replace(
+    '../src/utils/supplementTranslation.js',
+    pathToFileURL('src/utils/supplementTranslation.js').href
+);
 function dispatchInput(code) {
     const input = dispatchSuite.replace(
         /const source = await readFile\([^\n]+;/,

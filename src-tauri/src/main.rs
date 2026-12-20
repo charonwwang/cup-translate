@@ -248,6 +248,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            write_clipboard_text,
             reload_store,
             get_text,
             cut_image,

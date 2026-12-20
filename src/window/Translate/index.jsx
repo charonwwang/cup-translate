@@ -115,6 +115,8 @@ export default function Translate() {
     const [privacyMode] = useConfig('privacy_mode', 'standard');
     const [glossary] = useConfig('glossary_v2', { enabled: false, entries: [], revision: 0 });
     const [revision, setRevision] = useState(0);
+    const [configRevision, setConfigRevision] = useState(0);
+    const [configFailed, setConfigFailed] = useState(false);
     const [eligible, setEligible] = useState([]);
     const [checkingServices, setCheckingServices] = useState(true);
     const [pined, setPined] = useState(false);
@@ -273,12 +275,17 @@ export default function Translate() {
         ];
         if (!lists.every(Array.isArray)) return;
         let live = true;
+        setConfigFailed(false);
         instanceConfigs(lists, (key) => store.get(key))
             .then((config) => {
-                if (live) setServiceInstanceConfigMap(config);
+                if (live) {
+                    setConfigRevision(revision);
+                    setServiceInstanceConfigMap(config);
+                }
             })
             .catch(() => {
                 if (live) {
+                    setConfigFailed(true);
                     setServiceInstanceConfigMap(null);
                     setCheckingServices(false);
                 }
@@ -417,7 +424,9 @@ export default function Translate() {
                 <div className={`${osType === 'Linux' ? 'h-[calc(100vh-46px)]' : 'h-[calc(100vh-44px)]'} `}>
                     <div className='translate-scroll h-full overflow-y-auto'>
                         <div>
-                            {serviceInstanceConfigMap === null ? (
+                            {configFailed ? (
+                                <Button onPress={() => setRevision((v) => v + 1)}>{t('translate.retry')}</Button>
+                            ) : serviceInstanceConfigMap === null ? (
                                 <div
                                     role='status'
                                     className='h-14 animate-pulse bg-default-100'
@@ -478,7 +487,7 @@ export default function Translate() {
                                                             >
                                                                 <TargetArea
                                                                     {...provided.dragHandleProps}
-                                                                    requestRevision={revision}
+                                                                    requestRevision={configRevision}
                                                                     privacyMode={privacyMode}
                                                                     glossary={glossary}
                                                                     index={index}

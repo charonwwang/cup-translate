@@ -30,7 +30,9 @@ test('selection extensions launch and publish this fork', async () => {
 
 test('fixed WebView2 installers inherit the main updater channel instead of a dead endpoint', async () => {
     const main = JSON.parse(await readFile('src-tauri/tauri.conf.json', 'utf8')).tauri.updater;
-    assert.ok(main.endpoints.includes('https://github.com/charonwwang/cup-translate/releases/latest/download/update.json'));
+    assert.ok(
+        main.endpoints.includes('https://github.com/charonwwang/cup-translate/releases/latest/download/update.json')
+    );
     for (const arch of ['x64', 'x86', 'arm64']) {
         const config = JSON.parse(await readFile(`src-tauri/webview.${arch}.json`, 'utf8')).tauri;
         assert.equal(config.updater, undefined, `webview.${arch}.json must not override the updater endpoint`);

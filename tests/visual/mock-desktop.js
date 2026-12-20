@@ -110,6 +110,7 @@ window.__TAURI_IPC__ = async (args) => {
     let value = null;
     try {
         if (cmd === 'plugin:store|get') value = settings.get(args.key) ?? null;
+        else if (cmd === 'write_clipboard_text') window.__fixtureClipboard = args.text;
         else if (cmd === 'plugin:store|set') settings.set(args.key, args.value);
         else if (cmd === 'plugin:store|has') value = settings.has(args.key);
         else if (cmd === 'plugin:store|entries') value = [...settings.entries()];
