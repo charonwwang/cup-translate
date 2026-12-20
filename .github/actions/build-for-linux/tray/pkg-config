@@ -1,0 +1,6 @@
+#!/bin/sh
+# Tauri 1.x queries the tray library directly after Cargo has finished.
+if [ "$1" = --libs-only-L ] && [ "$2" = ayatana-appindicator3-0.1 ]; then
+    export PKG_CONFIG_LIBDIR="$CUP_TRAY_LIBDIR"
+fi
+exec /usr/bin/pkg-config "$@"

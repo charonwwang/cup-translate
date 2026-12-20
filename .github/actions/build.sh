@@ -1,4 +1,11 @@
 set -euo pipefail
+# Only the CLI's direct tray lookup needs a target path outside Cargo.
+tray_dir="PKG_CONFIG_LIBDIR_${INPUT_TARGET//-/_}"
+if [ -n "${!tray_dir:-}" ]; then
+    export CUP_TRAY_LIBDIR="${!tray_dir}"
+    chmod +x .github/actions/build-for-linux/tray/pkg-config
+    export PATH="$PWD/.github/actions/build-for-linux/tray:$PATH"
+fi
 pnpm install --frozen-lockfile
 pnpm test
 if [ "${BUILD_VERIFY_ONLY:-false}" = true ] && [ "$INPUT_TARGET" = "x86_64-unknown-linux-gnu" ]; then

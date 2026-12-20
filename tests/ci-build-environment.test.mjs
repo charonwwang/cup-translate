@@ -57,6 +57,26 @@ test('Linux cross builds keep target libraries out of native build scripts', asy
     }
 });
 
+test('Tauri tray lookup sees cross libraries while host OpenSSL still uses native paths', async () => {
+    const path = '.github/actions/build-for-linux/tray/pkg-config';
+    const wrapper = await readFile(path, 'utf8');
+    const source = await readFile('.github/actions/build.sh', 'utf8');
+    assert.match(source, /build-for-linux\/tray/);
+    for (const [args, expected] of [
+        ['--libs-only-L ayatana-appindicator3-0.1', '/target'],
+        ['--libs-only-L openssl', '/host'],
+        ['--libs gtk+-3.0', '/host'],
+    ]) {
+        const result = spawnSync(
+            hostBash,
+            ['-c', 'exec() { printf "%s" "$PKG_CONFIG_LIBDIR"; }\n' + wrapper, 'pkg-config', ...args.split(' ')],
+            { encoding: 'utf8', env: { ...process.env, PKG_CONFIG_LIBDIR: '/host', CUP_TRAY_LIBDIR: '/target' } }
+        );
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout, expected);
+    }
+});
+
 test('desktop verification builds installers without granting publication permissions or signing secrets', async () => {
     const workflow = await readFile('.github/workflows/build-desktop.yml', 'utf8');
     assert.match(workflow, /contents: read/);
